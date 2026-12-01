@@ -17,7 +17,19 @@ docker compose up --build
 - `apps/web`: React + Vite + TypeScript frontend (served via Nginx in Docker, proxying `/api/*` and `/health` across the `api` replicas).
 - `mongo`: MongoDB 7 single-node replica set (`rs0`) auto-initialised by its Docker healthcheck.
 - `apps/api/src/config/sla.ts`: Centralised SLA constants (all times in `Asia/Kolkata`).
+- `apps/api/src/lib/workingCalendar.ts`: Pure IST working-day calendar arithmetic.
 - `apps/api/src/services/clock.ts`: Shared `systemClock` MongoDB-backed clock service (`now()`, `setFixed()`, `jump()`, `reset()`) with a max 1-second local cache.
+
+## SLA Day-Counting Convention (IST)
+
+All dates and deadlines are evaluated in **IST (`Asia/Kolkata`, UTC+05:30)**:
+
+- **Non-working days:** Every Sunday, the **2nd and 4th Saturday** of each month (1st, 3rd, and 5th Saturdays are working days), and any holiday configured in the database.
+- **Effective start day (Day 0):**
+  - If a grievance is submitted on a working day **at or before 18:00:00 IST**, Day 0 is that same IST calendar day.
+  - If submitted **after 18:00:00 IST** or on a **non-working day**, Day 0 is the next working day.
+- **Deadlines:** `addWorkingDays(start, N)` sets the deadline to **18:00:00 IST** on the **Nth working day strictly after Day 0**.
+- **Pauses:** `countPausedWorkingDays(pausedAt, resumedAt)` counts working days in the half-open IST calendar-day interval `(day(pausedAt), day(resumedAt)]`, so resuming shifts the deadline forward by the exact number of working days elapsed during the pause.
 
 ## Local Development
 

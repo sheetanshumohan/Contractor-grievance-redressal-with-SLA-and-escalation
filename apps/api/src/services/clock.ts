@@ -195,4 +195,12 @@ export const clock = {
   clearCache(): void {
     cache = null;
   },
+
+  /**
+   * Pure timestamp-to-Date converter for calendar/date arithmetic modules
+   * so `new Date(...)` remains confined to `clock.ts`.
+   */
+  toDate(ms: number): Date {
+    return new Date(ms);
+  },
 };
