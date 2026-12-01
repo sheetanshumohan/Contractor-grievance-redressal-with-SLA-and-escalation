@@ -16,6 +16,11 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
   const [replyText, setReplyText] = useState('');
   const [disputeReason, setDisputeReason] = useState('');
   const [showDisputeBox, setShowDisputeBox] = useState(false);
+
+  // Officer action states
+  const [infoRequestText, setInfoRequestText] = useState('');
+  const [resolveReplyText, setResolveReplyText] = useState('');
+  const [internalNoteText, setInternalNoteText] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -86,18 +91,94 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
     }
   };
 
-  const handleUploadPublicAttachment = async (file: File | undefined) => {
+  const handleOfficerSimpleAction = async (
+    endpoint: 'acknowledge' | 'start-review',
+    label: string,
+  ) => {
+    setBusy(true);
+    try {
+      await apiFetch(`/api/grievances/${grievanceId}/${endpoint}`, { method: 'POST' });
+      onToast(`Grievance ${label}.`, 'success');
+      await load();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : `Failed to ${label}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestInfo = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!infoRequestText.trim()) return;
+    setBusy(true);
+    try {
+      await apiFetch(`/api/grievances/${grievanceId}/request-info`, {
+        method: 'POST',
+        body: JSON.stringify({ message: infoRequestText.trim() }),
+      });
+      setInfoRequestText('');
+      onToast('Information requested; SLA clock paused.', 'success');
+      await load();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to request info', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResolve = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resolveReplyText.trim()) return;
+    setBusy(true);
+    try {
+      await apiFetch(`/api/grievances/${grievanceId}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ reply: resolveReplyText.trim() }),
+      });
+      setResolveReplyText('');
+      onToast('Grievance resolved.', 'success');
+      await load();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to resolve grievance', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddInternalNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!internalNoteText.trim()) return;
+    setBusy(true);
+    try {
+      await apiFetch(`/api/grievances/${grievanceId}/internal-notes`, {
+        method: 'POST',
+        body: JSON.stringify({ body: internalNoteText.trim() }),
+      });
+      setInternalNoteText('');
+      onToast('Internal note saved.', 'success');
+      await load();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save internal note', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUploadAttachment = async (
+    file: File | undefined,
+    visibility: 'public' | 'internal',
+  ) => {
     if (!file) return;
     setBusy(true);
     try {
       const formData = new FormData();
-      formData.append('visibility', 'public');
+      formData.append('visibility', visibility);
       formData.append('file', file);
       await apiFetch(`/api/grievances/${grievanceId}/attachments`, {
         method: 'POST',
         body: formData,
       });
-      onToast(`Uploaded ${file.name}`, 'success');
+      onToast(`Uploaded ${file.name} (${visibility})`, 'success');
       await load();
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to upload attachment', 'error');
@@ -125,12 +206,24 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
     );
   }
 
-  const { grievance: g, messages, attachments, auditTrail } = detail;
+  const { grievance: g, messages, attachments, auditTrail, internalNotes } = detail;
   const isContractor = user.role === 'contractor';
+  const isOfficer =
+    user.role === 'l1_officer' || user.role === 'l2_officer' || user.role === 'l3_officer';
+  const canSeeInternal = !isContractor;
+
+  const publicAttachments = attachments.filter((a) => a.visibility === 'public');
+  const internalAttachments = attachments.filter((a) => a.visibility === 'internal');
+
+  const rem = g.slaRemainingWorkingDays;
+  const isClosedOrResolved = g.status === 'Resolved' || g.status === 'Closed';
+  const isPaused = g.status === 'Awaiting contractor';
+  const isOverdue =
+    !isClosedOrResolved && !isPaused && (g.breached || (typeof rem === 'number' && rem < 0));
 
   return (
     <div className="stack">
-      <section className="card">
+      <section className={`card ${isOverdue ? 'overdue-card' : ''}`}>
         <div className="card-header">
           <div>
             <button type="button" className="btn-ghost" onClick={onBack}>
@@ -141,6 +234,25 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
             </h2>
           </div>
           <div className="row-actions">
+            {!isClosedOrResolved && (
+              <span
+                className={`sla-pill ${
+                  isPaused
+                    ? 'sla-paused'
+                    : isOverdue
+                      ? 'sla-overdue'
+                      : (rem ?? 0) <= 1
+                        ? 'sla-warn'
+                        : 'sla-ok'
+                }`}
+              >
+                {isPaused
+                  ? 'Clock Paused'
+                  : isOverdue
+                    ? `OVERDUE (${Math.abs(rem ?? 0)} WD)`
+                    : `${rem ?? 0} working days left`}
+              </span>
+            )}
             <span className="level-pill">Level {g.currentLevel}</span>
             <StatusBadge status={g.status} />
           </div>
@@ -185,6 +297,78 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
           </div>
         </dl>
       </section>
+
+      {isOfficer &&
+        (g.status === 'Submitted' ||
+          g.status === 'Acknowledged' ||
+          g.status === 'Under review' ||
+          g.status === 'Reopened') && (
+          <section className="card action-card">
+            <h3>Officer Actions (Level {g.currentLevel})</h3>
+
+            {g.status === 'Submitted' && (
+              <div className="row-actions" style={{ marginTop: '0.75rem' }}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleOfficerSimpleAction('acknowledge', 'acknowledged')}
+                >
+                  Acknowledge Grievance
+                </button>
+              </div>
+            )}
+
+            {(g.status === 'Acknowledged' || g.status === 'Reopened') && (
+              <div className="row-actions" style={{ marginTop: '0.75rem' }}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void handleOfficerSimpleAction('start-review', 'moved to Under review')
+                  }
+                >
+                  Start Review
+                </button>
+              </div>
+            )}
+
+            {(g.status === 'Under review' || g.status === 'Reopened') && (
+              <div className="officer-forms" style={{ marginTop: '0.85rem' }}>
+                <form onSubmit={(e) => void handleRequestInfo(e)} className="stack sub-panel">
+                  <strong>Request Information (Pauses SLA Clock)</strong>
+                  <textarea
+                    rows={2}
+                    required
+                    value={infoRequestText}
+                    onChange={(e) => setInfoRequestText(e.target.value)}
+                    placeholder="Specify what document or clarification is needed..."
+                  />
+                  <div>
+                    <button type="submit" className="btn-secondary" disabled={busy}>
+                      Request Info &amp; Pause Clock
+                    </button>
+                  </div>
+                </form>
+
+                <form onSubmit={(e) => void handleResolve(e)} className="stack sub-panel">
+                  <strong>Resolve with Written Reply</strong>
+                  <textarea
+                    rows={2}
+                    required
+                    value={resolveReplyText}
+                    onChange={(e) => setResolveReplyText(e.target.value)}
+                    placeholder="Provide official resolution reply to contractor..."
+                  />
+                  <div>
+                    <button type="submit" disabled={busy}>
+                      Resolve Grievance
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </section>
+        )}
 
       {isContractor && g.status === 'Awaiting contractor' && (
         <section className="card action-card">
@@ -249,6 +433,89 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
         </section>
       )}
 
+      {canSeeInternal && (
+        <section className="card internal-panel">
+          <div className="card-header">
+            <h3>Internal — not visible to contractor</h3>
+            <span className="internal-badge">CONFIDENTIAL</span>
+          </div>
+
+          <div className="stack">
+            <div>
+              <strong>Internal Notes</strong>
+              {!internalNotes || internalNotes.length === 0 ? (
+                <p className="empty-state">No internal notes yet.</p>
+              ) : (
+                <ul className="timeline">
+                  {internalNotes.map((n) => (
+                    <li key={n.id} className="timeline-item internal-note-item">
+                      <div className="timeline-head">
+                        <strong>{n.authorRole.replace('_', ' ')}</strong>
+                        <span className="muted small">{formatIstDateTime(n.createdAt)}</span>
+                      </div>
+                      <p>{n.body}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form
+                onSubmit={(e) => void handleAddInternalNote(e)}
+                className="stack"
+                style={{ marginTop: '0.75rem' }}
+              >
+                <textarea
+                  rows={2}
+                  required
+                  value={internalNoteText}
+                  onChange={(e) => setInternalNoteText(e.target.value)}
+                  placeholder="Add an internal note (never visible to contractor)..."
+                />
+                <div>
+                  <button type="submit" className="btn-secondary" disabled={busy}>
+                    Save Internal Note
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div style={{ borderTop: '1px solid #fed7aa', paddingTop: '0.75rem' }}>
+              <div className="card-header">
+                <strong>Internal Attachments</strong>
+                <label className="upload-btn btn-secondary">
+                  <span>Upload Internal File</span>
+                  <input
+                    type="file"
+                    hidden
+                    accept=".pdf,.png,.jpg,.jpeg,.txt"
+                    onChange={(e) => void handleUploadAttachment(e.target.files?.[0], 'internal')}
+                  />
+                </label>
+              </div>
+              {internalAttachments.length === 0 ? (
+                <p className="empty-state">No internal attachments.</p>
+              ) : (
+                <ul className="simple-list">
+                  {internalAttachments.map((att) => (
+                    <li key={att.id}>
+                      <a
+                        href={`/api/grievances/${g.id}/attachments/${att.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {att.filename}
+                      </a>{' '}
+                      <span className="muted small">
+                        ({Math.ceil(att.sizeBytes / 1024)} KB · {formatIstDateTime(att.createdAt)})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <h3>Public Thread</h3>
         {messages.length === 0 ? (
@@ -271,22 +538,22 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
 
       <section className="card">
         <div className="card-header">
-          <h3>Attachments</h3>
+          <h3>Public Attachments</h3>
           <label className="upload-btn">
-            <span>Upload File</span>
+            <span>Upload Public File</span>
             <input
               type="file"
               hidden
               accept=".pdf,.png,.jpg,.jpeg,.txt"
-              onChange={(e) => void handleUploadPublicAttachment(e.target.files?.[0])}
+              onChange={(e) => void handleUploadAttachment(e.target.files?.[0], 'public')}
             />
           </label>
         </div>
-        {attachments.length === 0 ? (
-          <p className="empty-state">No attachments.</p>
+        {publicAttachments.length === 0 ? (
+          <p className="empty-state">No public attachments.</p>
         ) : (
           <ul className="simple-list">
-            {attachments.map((att) => (
+            {publicAttachments.map((att) => (
               <li key={att.id}>
                 <a
                   href={`/api/grievances/${g.id}/attachments/${att.id}`}

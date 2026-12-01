@@ -490,8 +490,147 @@ th {
   font-style: italic;
 }
 
+.overdue-row {
+  background: #fef2f2;
+}
+
+.overdue-card {
+  border: 2px solid #ef4444;
+}
+
+.sla-pill {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sla-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.sla-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sla-paused {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.sla-overdue {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.officer-forms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.sub-panel {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.85rem;
+  background: #f8fafc;
+}
+
+.internal-panel {
+  background: #fff7ed;
+  border: 2px dashed #ea580c;
+}
+
+.internal-note-item {
+  background: #ffffff;
+  border-color: #fed7aa;
+}
+
+.internal-badge {
+  display: inline-block;
+  background: #ea580c;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  margin-left: 0.35rem;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.kpi-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 1rem;
+  background: #f8fafc;
+}
+
+.kpi-label {
+  font-size: 0.8rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.kpi-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 0.2rem 0;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.bar-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  margin-bottom: 0.2rem;
+}
+
+.bar-track {
+  background: #e2e8f0;
+  border-radius: 999px;
+  height: 10px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  background: #1d4ed8;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.bar-fill.bar-warn {
+  background: #d97706;
+}
+
+.bar-fill.bar-danger {
+  background: #dc2626;
+}
+
 @media (max-width: 640px) {
-  .form-grid {
+  .form-grid,
+  .officer-forms,
+  .two-col {
     grid-template-columns: 1fr;
   }
 }

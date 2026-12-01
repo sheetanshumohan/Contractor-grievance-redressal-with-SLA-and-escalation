@@ -12,7 +12,12 @@ import {
 } from '../lib/grievanceDto.js';
 import { DUPLICATE_SIMILARITY_THRESHOLD, jaccardSimilarity } from '../lib/similarity.js';
 import { evaluateInitialRoutingLevel } from '../lib/variantRules.js';
-import { addWorkingDays, effectiveStartDate, getIstParts } from '../lib/workingCalendar.js';
+import {
+  addWorkingDays,
+  effectiveStartDate,
+  getIstParts,
+  workingDaysBetween,
+} from '../lib/workingCalendar.js';
 import { requireAuth, requireRole, type AuthUser } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
@@ -407,8 +412,22 @@ export function createGrievancesRouter(): Router {
         filter.breached = true;
       }
 
-      const grievances = await GrievanceModel.find(filter).sort({ createdAt: -1 }).lean();
-      res.status(200).json({ grievances: grievances.map(toGrievanceDto) });
+      const [grievances, now, holidayDocs] = await Promise.all([
+        GrievanceModel.find(filter).sort({ createdAt: -1 }).lean(),
+        clock.now(),
+        HolidayModel.find({}, { date: 1 }).lean(),
+      ]);
+      const holidays = new Set(holidayDocs.map((h) => h.date));
+
+      res.status(200).json({
+        grievances: grievances.map((g) => {
+          const remaining =
+            now.getTime() > g.currentDeadline.getTime()
+              ? -workingDaysBetween(g.currentDeadline, now, holidays)
+              : workingDaysBetween(now, g.currentDeadline, holidays);
+          return toGrievanceDto(g, remaining);
+        }),
+      });
     } catch (err) {
       next(err);
     }
@@ -468,7 +487,7 @@ export function createGrievancesRouter(): Router {
 
       const isContractor = req.user!.role === 'contractor';
 
-      const [messages, attachments, auditEntries] = await Promise.all([
+      const [messages, attachments, auditEntries, now, holidayDocs] = await Promise.all([
         GrievanceMessageModel.find({ grievanceId: grievance._id }).sort({ createdAt: 1 }).lean(),
         AttachmentModel.find(
           isContractor
@@ -484,10 +503,18 @@ export function createGrievancesRouter(): Router {
         )
           .sort({ seq: 1 })
           .lean(),
+        clock.now(),
+        HolidayModel.find({}, { date: 1 }).lean(),
       ]);
 
+      const holidays = new Set(holidayDocs.map((h) => h.date));
+      const slaRemainingWorkingDays =
+        now.getTime() > grievance.currentDeadline.getTime()
+          ? -workingDaysBetween(grievance.currentDeadline, now, holidays)
+          : workingDaysBetween(now, grievance.currentDeadline, holidays);
+
       const response: Record<string, unknown> = {
-        grievance: toGrievanceDto(grievance),
+        grievance: toGrievanceDto(grievance, slaRemainingWorkingDays),
         messages: messages.map(toMessageDto),
         attachments: attachments.map(toAttachmentDto),
         auditTrail: auditEntries.map(toAuditDto),

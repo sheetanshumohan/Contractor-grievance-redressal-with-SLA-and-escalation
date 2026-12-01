@@ -39,6 +39,7 @@ export interface GrievanceSummaryDto {
   resolvedAt: string | null;
   closedAt: string | null;
   breached: boolean;
+  slaRemainingWorkingDays?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -85,7 +86,10 @@ export interface AuditEntryDto {
   occurredAt: string;
 }
 
-export function toGrievanceDto(g: IGrievance): GrievanceSummaryDto {
+export function toGrievanceDto(
+  g: IGrievance,
+  slaRemainingWorkingDays?: number,
+): GrievanceSummaryDto {
   return {
     id: g._id.toString(),
     number: g.number,
@@ -115,6 +119,7 @@ export function toGrievanceDto(g: IGrievance): GrievanceSummaryDto {
     resolvedAt: g.resolvedAt ? g.resolvedAt.toISOString() : null,
     closedAt: g.closedAt ? g.closedAt.toISOString() : null,
     breached: g.breached,
+    ...(slaRemainingWorkingDays !== undefined ? { slaRemainingWorkingDays } : {}),
     createdAt: g.createdAt.toISOString(),
     updatedAt: g.updatedAt.toISOString(),
   };

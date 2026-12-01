@@ -95,26 +95,56 @@ export function GrievanceList({ title, onSelect, onError }: GrievanceListProps) 
                 <th>Category</th>
                 <th>Level</th>
                 <th>Status</th>
+                <th>SLA</th>
                 <th>Original Deadline</th>
                 <th>Current Deadline</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((g) => (
-                <tr key={g.id} className="clickable-row" onClick={() => onSelect(g.id)}>
-                  <td>
-                    <strong>{g.number}</strong>
-                  </td>
-                  <td>{g.subject}</td>
-                  <td>{g.category}</td>
-                  <td>L{g.currentLevel}</td>
-                  <td>
-                    <StatusBadge status={g.status} />
-                  </td>
-                  <td>{formatIstDateTime(g.originalDeadline)}</td>
-                  <td>{formatIstDateTime(g.currentDeadline)}</td>
-                </tr>
-              ))}
+              {filtered.map((g) => {
+                const isClosedOrResolved = g.status === 'Resolved' || g.status === 'Closed';
+                const isPaused = g.status === 'Awaiting contractor';
+                const rem = g.slaRemainingWorkingDays;
+                const isOverdue =
+                  !isClosedOrResolved &&
+                  !isPaused &&
+                  (g.breached || (typeof rem === 'number' && rem < 0));
+
+                return (
+                  <tr
+                    key={g.id}
+                    className={`clickable-row ${isOverdue ? 'overdue-row' : ''}`}
+                    onClick={() => onSelect(g.id)}
+                  >
+                    <td>
+                      <strong>{g.number}</strong>
+                    </td>
+                    <td>{g.subject}</td>
+                    <td>{g.category}</td>
+                    <td>L{g.currentLevel}</td>
+                    <td>
+                      <StatusBadge status={g.status} />
+                    </td>
+                    <td>
+                      {isClosedOrResolved ? (
+                        <span className="muted small">Done</span>
+                      ) : isPaused ? (
+                        <span className="sla-pill sla-paused">Paused</span>
+                      ) : isOverdue ? (
+                        <span className="sla-pill sla-overdue">OVERDUE</span>
+                      ) : typeof rem === 'number' ? (
+                        <span className={`sla-pill ${rem <= 1 ? 'sla-warn' : 'sla-ok'}`}>
+                          {rem} WD left
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>{formatIstDateTime(g.originalDeadline)}</td>
+                    <td>{formatIstDateTime(g.currentDeadline)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

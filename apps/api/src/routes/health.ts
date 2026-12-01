@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { Router } from 'express';
+import { getEnv } from '../config/env.js';
 import { SLA_CONFIG } from '../config/sla.js';
 import { isDbConnected } from '../db/connection.js';
 import { clock } from '../services/clock.js';
@@ -29,6 +30,7 @@ healthRouter.get(['/health', '/api/health'], async (_req, res, next) => {
       replica: os.hostname(),
       db: dbConnected ? 'connected' : 'disconnected',
       timezone: SLA_CONFIG.TIMEZONE,
+      devMode: getEnv().DEV_MODE,
       clock: {
         mode: clockState.mode,
         now: clockState.now.toISOString(),

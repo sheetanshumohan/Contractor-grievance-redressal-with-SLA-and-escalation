@@ -34,6 +34,7 @@ export interface HealthInfo {
   replica: string;
   db: string;
   timezone: string;
+  devMode?: boolean;
   clock: {
     mode: string;
     now: string;
@@ -77,6 +78,7 @@ export interface GrievanceItem {
   resolvedAt: string | null;
   closedAt: string | null;
   breached: boolean;
+  slaRemainingWorkingDays?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -114,11 +116,95 @@ export interface AuditEntryItem {
   occurredAt: string;
 }
 
+export interface InternalNoteItem {
+  id: string;
+  grievanceId: string;
+  authorId: string;
+  authorRole: UserRole;
+  body: string;
+  createdAt: string;
+}
+
 export interface GrievanceDetailResponse {
   grievance: GrievanceItem;
   messages: GrievanceMessage[];
   attachments: AttachmentItem[];
   auditTrail: AuditEntryItem[];
+  internalNotes?: InternalNoteItem[];
+}
+
+export interface DashboardSummary {
+  asOf: string;
+  openByLevel: {
+    level1: number;
+    level2: number;
+    level3: number;
+    totalOpen: number;
+  };
+  openByCategory: Array<{ category: string; count: number }>;
+  ageingBuckets: {
+    '0-7': number;
+    '8-15': number;
+    '16-30': number;
+    '30+': number;
+  };
+  breachRatePerOfficer: Array<{
+    officerId: string;
+    name: string;
+    email: string;
+    role: string;
+    totalHandled: number;
+    breaches: number;
+    breachRate: number;
+  }>;
+  averageResolutionTime: {
+    resolvedCount: number;
+    averageWorkingDays: number;
+  };
+  breachedCount: number;
+}
+
+export interface AdminUserItem {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  companyId: string | null;
+  isActive: boolean;
+}
+
+export interface RoutingRuleItem {
+  _id: string;
+  packageId: string;
+  category: string;
+  l1OfficerId: string;
+  l2OfficerId: string;
+  l3OfficerId: string;
+  version: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface HolidayItem {
+  id: string;
+  date: string;
+  name: string;
+  year: number;
+}
+
+export interface AdminAuditEntry {
+  _id: string;
+  seq: number;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+  isInternal: boolean;
+  occurredAt: string;
 }
 
 export interface DuplicateMatch {

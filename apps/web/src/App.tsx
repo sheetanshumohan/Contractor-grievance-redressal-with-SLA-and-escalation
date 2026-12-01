@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiFetch, type AuthUser, type HealthInfo } from './api/client';
+import { AdminPanel } from './components/AdminPanel';
+import { DashboardView } from './components/DashboardView';
 import { GrievanceDetail } from './components/GrievanceDetail';
 import { GrievanceList } from './components/GrievanceList';
 import { NotificationsView } from './components/NotificationsView';
 import { RaiseGrievanceForm } from './components/RaiseGrievanceForm';
 
-type NavTab = 'list' | 'raise' | 'notifications' | 'detail';
+type NavTab = 'list' | 'raise' | 'notifications' | 'detail' | 'dashboard' | 'admin';
 
 interface ToastState {
   message: string;
@@ -206,6 +208,26 @@ export function App() {
                 </button>
               )}
 
+              {user.role !== 'contractor' && (
+                <button
+                  type="button"
+                  className={tab === 'dashboard' ? 'nav-btn active' : 'nav-btn'}
+                  onClick={() => setTab('dashboard')}
+                >
+                  Dashboard
+                </button>
+              )}
+
+              {user.role === 'admin' && (
+                <button
+                  type="button"
+                  className={tab === 'admin' ? 'nav-btn active' : 'nav-btn'}
+                  onClick={() => setTab('admin')}
+                >
+                  Admin
+                </button>
+              )}
+
               <button
                 type="button"
                 className={tab === 'notifications' ? 'nav-btn active' : 'nav-btn'}
@@ -254,6 +276,20 @@ export function App() {
                 onCountChanged={() => void refreshUnread()}
                 onOpenGrievance={openGrievance}
                 onError={(msg) => showToast(msg, 'error')}
+              />
+            )}
+
+            {tab === 'dashboard' && user.role !== 'contractor' && (
+              <DashboardView onError={(msg) => showToast(msg, 'error')} />
+            )}
+
+            {tab === 'admin' && user.role === 'admin' && (
+              <AdminPanel
+                devMode={Boolean(health?.devMode)}
+                clockIst={health?.clock.ist ?? '—'}
+                clockMode={health?.clock.mode ?? 'real'}
+                onClockChanged={() => void refreshHealth()}
+                onToast={showToast}
               />
             )}
           </>
