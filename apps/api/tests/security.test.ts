@@ -223,9 +223,7 @@ describe('Step 10 security pass: attack tests against real routes', () => {
     expect(cookieHeader).toContain('Path=/');
 
     // Rate limiting on login (3 allowed, 4th request exceeds max=3 -> 429)
-    await request(app)
-      .post('/api/auth/login')
-      .send({ email: 'admin@rodic.in', password: 'wrong' });
+    await request(app).post('/api/auth/login').send({ email: 'admin@rodic.in', password: 'wrong' });
     const rateLimited = await request(app)
       .post('/api/auth/login')
       .send({ email: 'admin@rodic.in', password: 'wrong' });

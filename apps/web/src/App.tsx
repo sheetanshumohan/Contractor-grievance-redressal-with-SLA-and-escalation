@@ -1,75 +1,264 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { apiFetch, type AuthUser, type HealthInfo } from './api/client';
+import { GrievanceDetail } from './components/GrievanceDetail';
+import { GrievanceList } from './components/GrievanceList';
+import { NotificationsView } from './components/NotificationsView';
+import { RaiseGrievanceForm } from './components/RaiseGrievanceForm';
 
-interface HealthResponse {
-  status: 'ok' | 'degraded';
-  service: string;
-  replica: string;
-  db: string;
-  timezone: string;
-  clock: {
-    mode: string;
-    now: string;
-    ist: string;
-  };
+type NavTab = 'list' | 'raise' | 'notifications' | 'detail';
+
+interface ToastState {
+  message: string;
+  kind: 'success' | 'error';
 }
 
 export function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
-  const loadHealth = async () => {
+  const [tab, setTab] = useState<NavTab>('list');
+  const [selectedGrievanceId, setSelectedGrievanceId] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+
+  const showToast = useCallback((message: string, kind: 'success' | 'error' = 'error') => {
+    setToast({ message, kind });
+  }, []);
+
+  const refreshHealth = useCallback(async () => {
     try {
-      setError(null);
-      const res = await fetch('/health', { credentials: 'include' });
-      const data = (await res.json()) as HealthResponse;
-      setHealth(data);
+      const h = await apiFetch<HealthInfo>('/health');
+      setHealth(h);
+    } catch {
+      // ignore transient health poll errors
+    }
+  }, []);
+
+  const refreshUnread = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ unreadCount: number }>('/api/notifications/unread-count');
+      setUnreadCount(res.unreadCount);
+    } catch {
+      // ignore if logged out
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHealth();
+    const timer = window.setInterval(() => void refreshHealth(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [refreshHealth]);
+
+  useEffect(() => {
+    void apiFetch<{ user: AuthUser }>('/api/auth/me')
+      .then((res) => {
+        setUser(res.user);
+        void refreshUnread();
+      })
+      .catch(() => {
+        setUser(null);
+      })
+      .finally(() => {
+        setAuthLoading(false);
+      });
+  }, [refreshUnread]);
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginBusy(true);
+    setToast(null);
+    try {
+      const res = await apiFetch<{ user: AuthUser }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      setUser(res.user);
+      setTab('list');
+      setSelectedGrievanceId(null);
+      setPassword('');
+      void refreshUnread();
+      showToast(`Signed in as ${res.user.name}`, 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch /health');
+      showToast(err instanceof Error ? err.message : 'Login failed', 'error');
+    } finally {
+      setLoginBusy(false);
     }
   };
 
-  useEffect(() => {
-    void loadHealth();
-  }, []);
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setUser(null);
+      setUnreadCount(0);
+      setSelectedGrievanceId(null);
+      setTab('list');
+    }
+  };
+
+  const openGrievance = (id: string) => {
+    setSelectedGrievanceId(id);
+    setTab('detail');
+  };
 
   return (
-    <main className="container">
-      <header className="header">
-        <h1>Contractor Grievance Redressal Portal</h1>
-        <p className="subtitle">Highway Project SLA &amp; Escalation Management System</p>
+    <div className="app-shell">
+      <header className="top-bar">
+        <div className="top-bar-inner">
+          <div>
+            <h1 className="brand-title">Contractor Grievance Redressal Portal</h1>
+            <p className="brand-sub">NH Road Project · SLA &amp; Automatic Escalation</p>
+          </div>
+          <div className="top-bar-right">
+            {health && (
+              <div className="clock-pill" title={`Clock mode: ${health.clock.mode}`}>
+                <span className="clock-label">IST:</span> {health.clock.ist}
+                {health.clock.mode !== 'real' && (
+                  <span className="clock-mode">({health.clock.mode})</span>
+                )}
+              </div>
+            )}
+            {user && (
+              <div className="user-pill">
+                <span>
+                  {user.name} <em className="role-tag">{user.role.replace('_', ' ')}</em>
+                </span>
+                <button type="button" className="btn-ghost" onClick={() => void handleLogout()}>
+                  Logout
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </header>
 
-      <section className="card">
-        <div className="card-header">
-          <h2>System Health</h2>
-          <button type="button" onClick={() => void loadHealth()}>
-            Refresh
-          </button>
-        </div>
-
-        {error && <p className="error">Error: {error}</p>}
-
-        {health ? (
-          <dl className="status-grid">
-            <dt>Status</dt>
-            <dd>
-              <span className={`badge ${health.status}`}>{health.status.toUpperCase()}</span>
-            </dd>
-            <dt>Database</dt>
-            <dd>{health.db}</dd>
-            <dt>API Replica</dt>
-            <dd>{health.replica}</dd>
-            <dt>Timezone</dt>
-            <dd>{health.timezone}</dd>
-            <dt>Clock Mode</dt>
-            <dd>{health.clock.mode}</dd>
-            <dt>Server Time (IST)</dt>
-            <dd>{health.clock.ist}</dd>
-          </dl>
-        ) : (
-          !error && <p>Checking API status...</p>
+      <main className="main-content">
+        {toast && (
+          <div className={`toast ${toast.kind}`} role="alert">
+            <span>{toast.message}</span>
+            <button type="button" className="toast-close" onClick={() => setToast(null)}>
+              ×
+            </button>
+          </div>
         )}
-      </section>
-    </main>
+
+        {authLoading ? (
+          <section className="card">
+            <p className="muted">Checking session...</p>
+          </section>
+        ) : !user ? (
+          <section className="card login-card">
+            <h2>Sign In</h2>
+            <p className="muted">Enter your portal credentials to continue.</p>
+            <form onSubmit={(e) => void handleLogin(e)} className="stack">
+              <label>
+                <span>Email</span>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="contractor1@apex.in"
+                />
+              </label>
+              <label>
+                <span>Password</span>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </label>
+              <button type="submit" disabled={loginBusy}>
+                {loginBusy ? 'Signing in...' : 'Sign In'}
+              </button>
+            </form>
+          </section>
+        ) : (
+          <>
+            <nav className="nav-tabs" aria-label="Primary navigation">
+              <button
+                type="button"
+                className={tab === 'list' || tab === 'detail' ? 'nav-btn active' : 'nav-btn'}
+                onClick={() => setTab('list')}
+              >
+                {user.role === 'contractor'
+                  ? 'My Grievances'
+                  : user.role === 'admin'
+                    ? 'All Grievances'
+                    : 'Assigned Queue'}
+              </button>
+
+              {user.role === 'contractor' && (
+                <button
+                  type="button"
+                  className={tab === 'raise' ? 'nav-btn active' : 'nav-btn'}
+                  onClick={() => setTab('raise')}
+                >
+                  + Raise Grievance
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={tab === 'notifications' ? 'nav-btn active' : 'nav-btn'}
+                onClick={() => setTab('notifications')}
+              >
+                Notifications {unreadCount > 0 && <span className="count-pill">{unreadCount}</span>}
+              </button>
+            </nav>
+
+            {tab === 'list' && (
+              <GrievanceList
+                title={
+                  user.role === 'contractor'
+                    ? 'My Company Grievances'
+                    : user.role === 'admin'
+                      ? 'All Project Grievances'
+                      : 'Assigned Grievances'
+                }
+                onSelect={openGrievance}
+                onError={(msg) => showToast(msg, 'error')}
+              />
+            )}
+
+            {tab === 'raise' && user.role === 'contractor' && (
+              <RaiseGrievanceForm
+                onSuccess={(g) => {
+                  showToast(`Grievance ${g.number} created (Level ${g.currentLevel})`, 'success');
+                  void refreshUnread();
+                  openGrievance(g.id);
+                }}
+                onError={(msg) => showToast(msg, 'error')}
+              />
+            )}
+
+            {tab === 'detail' && selectedGrievanceId && (
+              <GrievanceDetail
+                grievanceId={selectedGrievanceId}
+                user={user}
+                onBack={() => setTab('list')}
+                onToast={showToast}
+              />
+            )}
+
+            {tab === 'notifications' && (
+              <NotificationsView
+                onCountChanged={() => void refreshUnread()}
+                onOpenGrievance={openGrievance}
+                onError={(msg) => showToast(msg, 'error')}
+              />
+            )}
+          </>
+        )}
+      </main>
+    </div>
   );
 }
