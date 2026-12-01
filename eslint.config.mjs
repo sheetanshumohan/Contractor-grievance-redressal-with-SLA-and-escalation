@@ -59,6 +59,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.node,
+    },
+  },
+  {
     files: [
       'apps/api/src/services/clock.ts',
       '**/*.test.ts',
