@@ -1,38 +1,165 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import multer from 'multer';
 import { z } from 'zod';
 import { SLA_CONFIG } from '../config/sla.js';
+import {
+  toAttachmentDto,
+  toAuditDto,
+  toGrievanceDto,
+  toInternalNoteDto,
+  toMessageDto,
+} from '../lib/grievanceDto.js';
+import { DUPLICATE_SIMILARITY_THRESHOLD, jaccardSimilarity } from '../lib/similarity.js';
 import { addWorkingDays, effectiveStartDate, getIstParts } from '../lib/workingCalendar.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth, requireRole, type AuthUser } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
+  ATTACHMENT_VISIBILITIES,
+  AttachmentModel,
+  AuditLogModel,
   GRIEVANCE_CATEGORIES,
   GRIEVANCE_STATUSES,
+  GrievanceMessageModel,
   GrievanceModel,
   HolidayModel,
+  InternalNoteModel,
   PackageModel,
   RoutingRuleModel,
   nextGrievanceNumber,
+  type IGrievance,
 } from '../models/index.js';
 import { auditService } from '../services/auditService.js';
 import { clock } from '../services/clock.js';
 import { transitionGrievanceStatus } from '../services/grievanceStateService.js';
+import { notificationService } from '../services/notificationService.js';
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'text/plain']);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ATTACHMENT_BYTES },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      cb(
+        new AppError(
+          400,
+          'INVALID_FILE_TYPE',
+          `Unsupported file type '${file.mimetype}'. Allowed: PDF, PNG, JPEG, TXT`,
+        ),
+      );
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const checkDuplicatesSchema = z.object({
+  packageId: z.string().optional(),
+  packageCode: z.string().trim().optional(),
+  category: z.enum(GRIEVANCE_CATEGORIES),
+  subject: z.string().trim().min(1).max(200),
+});
 
 const createGrievanceSchema = z.object({
-  packageCode: z.string().trim().min(1),
+  packageId: z.string().optional(),
+  packageCode: z.string().trim().optional(),
   category: z.enum(GRIEVANCE_CATEGORIES),
   subject: z.string().trim().min(3).max(200),
   description: z.string().trim().min(5).max(5000),
   amount: z.number().nonnegative().nullable().optional(),
   reference: z.string().trim().max(120).nullable().optional(),
+  linkedGrievanceId: z.string().nullable().optional(),
 });
 
 const transitionSchema = z.object({
   toStatus: z.enum(GRIEVANCE_STATUSES),
 });
 
+async function resolvePackage(packageId?: string, packageCode?: string) {
+  if (!packageId && !packageCode) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Either packageId or packageCode is required');
+  }
+  const pkg = packageId
+    ? await PackageModel.findById(packageId).lean()
+    : await PackageModel.findOne({ code: packageCode!.toUpperCase() }).lean();
+  if (!pkg) {
+    throw new AppError(404, 'PACKAGE_NOT_FOUND', 'Package not found');
+  }
+  return pkg;
+}
+
+function canAccessGrievance(user: AuthUser, grievance: IGrievance): boolean {
+  if (user.role === 'admin') {
+    return true;
+  }
+  if (user.role === 'contractor') {
+    return user.companyId !== null && grievance.companyId.toString() === user.companyId;
+  }
+  if (user.role === 'l1_officer') {
+    return grievance.currentLevel === 1 && grievance.assignedOfficers.l1.toString() === user.id;
+  }
+  if (user.role === 'l2_officer') {
+    return grievance.currentLevel === 2 && grievance.assignedOfficers.l2.toString() === user.id;
+  }
+  if (user.role === 'l3_officer') {
+    return grievance.currentLevel === 3 && grievance.assignedOfficers.l3.toString() === user.id;
+  }
+  return false;
+}
+
 export function createGrievancesRouter(): Router {
   const router = Router();
+
+  router.post(
+    '/check-duplicates',
+    requireAuth,
+    requireRole('contractor'),
+    async (req, res, next) => {
+      try {
+        const input = checkDuplicatesSchema.parse(req.body);
+        if (!req.user?.companyId) {
+          throw new AppError(400, 'MISSING_COMPANY', 'Contractor must belong to a company');
+        }
+
+        const pkg = await resolvePackage(input.packageId, input.packageCode);
+        const now = await clock.now();
+        const windowStart = clock.toDate(
+          now.getTime() - SLA_CONFIG.DUPLICATE_WINDOW_DAYS * MS_PER_DAY,
+        );
+
+        const candidates = await GrievanceModel.find({
+          companyId: new mongoose.Types.ObjectId(req.user.companyId),
+          packageId: pkg._id,
+          category: input.category,
+          createdAt: { $gte: windowStart },
+        })
+          .sort({ createdAt: -1 })
+          .lean();
+
+        const matches = candidates
+          .map((c) => ({
+            id: c._id.toString(),
+            number: c.number,
+            subject: c.subject,
+            status: c.status,
+            createdAt: c.createdAt.toISOString(),
+            similarity: Math.round(jaccardSimilarity(input.subject, c.subject) * 1000) / 1000,
+          }))
+          .filter((m) => m.similarity >= DUPLICATE_SIMILARITY_THRESHOLD)
+          .sort((a, b) => b.similarity - a.similarity);
+
+        res.status(200).json({
+          threshold: DUPLICATE_SIMILARITY_THRESHOLD,
+          matches,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   router.post('/', requireAuth, requireRole('contractor'), async (req, res, next) => {
     try {
@@ -40,23 +167,28 @@ export function createGrievancesRouter(): Router {
       if (!req.user?.companyId) {
         throw new AppError(400, 'MISSING_COMPANY', 'Contractor must belong to a company');
       }
+      const pkg = await resolvePackage(input.packageId, input.packageCode);
+
+      let linkedObjId: mongoose.Types.ObjectId | null = null;
+      if (input.linkedGrievanceId) {
+        if (!mongoose.Types.ObjectId.isValid(input.linkedGrievanceId)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid linkedGrievanceId');
+        }
+        const linked = await GrievanceModel.findOne({
+          _id: new mongoose.Types.ObjectId(input.linkedGrievanceId),
+          companyId: new mongoose.Types.ObjectId(req.user.companyId),
+        }).lean();
+        if (!linked) {
+          throw new AppError(404, 'LINKED_GRIEVANCE_NOT_FOUND', 'Linked grievance not found');
+        }
+        linkedObjId = linked._id;
+      }
 
       const session = await mongoose.startSession();
-      let created: unknown = null;
+      let createdDto: ReturnType<typeof toGrievanceDto> | null = null;
 
       try {
         await session.withTransaction(async () => {
-          const pkg = await PackageModel.findOne({ code: input.packageCode.toUpperCase() })
-            .session(session)
-            .lean();
-          if (!pkg) {
-            throw new AppError(
-              404,
-              'PACKAGE_NOT_FOUND',
-              `Package '${input.packageCode}' not found`,
-            );
-          }
-
           const rule = await RoutingRuleModel.findOne({
             packageId: pkg._id,
             category: input.category,
@@ -102,6 +234,7 @@ export function createGrievancesRouter(): Router {
                 description: input.description,
                 amount: input.amount ?? null,
                 reference: input.reference ?? null,
+                linkedGrievanceId: linkedObjId,
                 status: 'Submitted',
                 currentLevel: 1,
                 assignedOfficers: {
@@ -114,6 +247,20 @@ export function createGrievancesRouter(): Router {
                 currentDeadline: resolveDeadline,
                 createdAt: now,
                 updatedAt: now,
+              },
+            ],
+            { session },
+          );
+
+          await GrievanceMessageModel.create(
+            [
+              {
+                grievanceId: doc!._id,
+                senderId: new mongoose.Types.ObjectId(req.user!.id),
+                senderRole: req.user!.role,
+                kind: 'submission',
+                body: input.description,
+                createdAt: now,
               },
             ],
             { session },
@@ -134,13 +281,249 @@ export function createGrievancesRouter(): Router {
             session,
           );
 
-          created = doc!.toObject();
+          await notificationService.enqueue(
+            {
+              grievanceId: doc!._id.toString(),
+              recipientId: rule.l1OfficerId.toString(),
+              eventType: 'GRIEVANCE_SUBMITTED',
+              subject: `New grievance ${number} assigned`,
+              body: `Grievance ${number} (${input.category}) has been submitted for ${pkg.code}.`,
+              createdAt: now,
+            },
+            session,
+          );
+
+          await notificationService.enqueue(
+            {
+              grievanceId: doc!._id.toString(),
+              recipientId: req.user!.id,
+              eventType: 'GRIEVANCE_SUBMITTED',
+              subject: `Grievance ${number} received`,
+              body: `Your grievance ${number} has been logged with acknowledge deadline ${ackDeadline.toISOString()}.`,
+              createdAt: now,
+            },
+            session,
+          );
+
+          createdDto = toGrievanceDto(doc!.toObject());
         });
       } finally {
         await session.endSession();
       }
 
-      res.status(201).json({ grievance: created });
+      res.status(201).json({ grievance: createdDto });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/', requireAuth, async (req, res, next) => {
+    try {
+      const user = req.user!;
+      const filter: Record<string, unknown> = {};
+
+      if (user.role === 'contractor') {
+        if (!user.companyId) {
+          res.status(200).json({ grievances: [] });
+          return;
+        }
+        filter.companyId = new mongoose.Types.ObjectId(user.companyId);
+      } else if (user.role === 'l1_officer') {
+        filter.currentLevel = 1;
+        filter['assignedOfficers.l1'] = new mongoose.Types.ObjectId(user.id);
+      } else if (user.role === 'l2_officer') {
+        filter.currentLevel = 2;
+        filter['assignedOfficers.l2'] = new mongoose.Types.ObjectId(user.id);
+      } else if (user.role === 'l3_officer') {
+        filter.currentLevel = 3;
+        filter['assignedOfficers.l3'] = new mongoose.Types.ObjectId(user.id);
+      }
+
+      if (typeof req.query.status === 'string' && req.query.status) {
+        filter.status = req.query.status;
+      }
+      if (typeof req.query.category === 'string' && req.query.category) {
+        filter.category = req.query.category;
+      }
+      if (
+        typeof req.query.packageId === 'string' &&
+        mongoose.Types.ObjectId.isValid(req.query.packageId)
+      ) {
+        filter.packageId = new mongoose.Types.ObjectId(req.query.packageId);
+      }
+      if (req.query.breached === 'true') {
+        filter.breached = true;
+      }
+
+      const grievances = await GrievanceModel.find(filter).sort({ createdAt: -1 }).lean();
+      res.status(200).json({ grievances: grievances.map(toGrievanceDto) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id', requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+      }
+
+      const grievance = await GrievanceModel.findById(id).lean();
+      if (!grievance || !canAccessGrievance(req.user!, grievance)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+
+      const isContractor = req.user!.role === 'contractor';
+
+      const [messages, attachments, auditEntries] = await Promise.all([
+        GrievanceMessageModel.find({ grievanceId: grievance._id }).sort({ createdAt: 1 }).lean(),
+        AttachmentModel.find(
+          isContractor
+            ? { grievanceId: grievance._id, visibility: 'public' }
+            : { grievanceId: grievance._id },
+        )
+          .sort({ createdAt: 1 })
+          .lean(),
+        AuditLogModel.find(
+          isContractor
+            ? { entityType: 'Grievance', entityId: id, isInternal: false }
+            : { entityType: 'Grievance', entityId: id },
+        )
+          .sort({ seq: 1 })
+          .lean(),
+      ]);
+
+      const response: Record<string, unknown> = {
+        grievance: toGrievanceDto(grievance),
+        messages: messages.map(toMessageDto),
+        attachments: attachments.map(toAttachmentDto),
+        auditTrail: auditEntries.map(toAuditDto),
+      };
+
+      if (!isContractor) {
+        const notes = await InternalNoteModel.find({ grievanceId: grievance._id })
+          .sort({ createdAt: 1 })
+          .lean();
+        response.internalNotes = notes.map(toInternalNoteDto);
+      }
+
+      res.status(200).json(response);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post(
+    '/:id/attachments',
+    requireAuth,
+    (req, res, next) => {
+      upload.single('file')(req, res, (err) => {
+        if (err instanceof multer.MulterError) {
+          if (err.code === 'LIMIT_FILE_SIZE') {
+            next(
+              new AppError(
+                400,
+                'FILE_TOO_LARGE',
+                `Attachment exceeds maximum size of ${MAX_ATTACHMENT_BYTES} bytes`,
+              ),
+            );
+            return;
+          }
+          next(new AppError(400, 'UPLOAD_ERROR', err.message));
+          return;
+        }
+        next(err);
+      });
+    },
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        if (!req.file) {
+          throw new AppError(400, 'FILE_REQUIRED', 'No file uploaded in field "file"');
+        }
+
+        const visibilityRaw =
+          typeof req.body?.visibility === 'string' ? req.body.visibility : 'public';
+        const visibility = z.enum(ATTACHMENT_VISIBILITIES).parse(visibilityRaw);
+
+        if (req.user!.role === 'contractor' && visibility === 'internal') {
+          throw new AppError(403, 'FORBIDDEN', 'Contractors cannot upload internal attachments');
+        }
+
+        const grievance = await GrievanceModel.findById(id).lean();
+        if (!grievance || !canAccessGrievance(req.user!, grievance)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+
+        const now = await clock.now();
+        const [attachment] = await AttachmentModel.create([
+          {
+            grievanceId: grievance._id,
+            uploadedBy: new mongoose.Types.ObjectId(req.user!.id),
+            visibility,
+            filename: req.file.originalname,
+            mimeType: req.file.mimetype,
+            sizeBytes: req.file.size,
+            contentBase64: req.file.buffer.toString('base64'),
+            createdAt: now,
+          },
+        ]);
+
+        await auditService.record({
+          actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+          action: 'ADD_ATTACHMENT',
+          entity: 'Grievance',
+          entityId: grievance._id.toString(),
+          field: visibility === 'internal' ? 'internalAttachment' : 'attachment',
+          oldValue: null,
+          newValue: attachment!.filename,
+          businessTime: now,
+          isInternal: visibility === 'internal',
+        });
+
+        res.status(201).json({ attachment: toAttachmentDto(attachment!.toObject()) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get('/:id/attachments/:attachmentId', requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      const attachmentId = String(req.params.attachmentId);
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(attachmentId)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid ID');
+      }
+
+      const grievance = await GrievanceModel.findById(id).lean();
+      if (!grievance || !canAccessGrievance(req.user!, grievance)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+
+      const attachment = await AttachmentModel.findOne({
+        _id: new mongoose.Types.ObjectId(attachmentId),
+        grievanceId: grievance._id,
+      }).lean();
+
+      if (
+        !attachment ||
+        (req.user!.role === 'contractor' && attachment.visibility === 'internal')
+      ) {
+        throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found');
+      }
+
+      const buffer = Buffer.from(attachment.contentBase64, 'base64');
+      res.setHeader('Content-Type', attachment.mimeType);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${attachment.filename.replace(/"/g, '')}"`,
+      );
+      res.status(200).send(buffer);
     } catch (err) {
       next(err);
     }
@@ -154,6 +537,11 @@ export function createGrievancesRouter(): Router {
         throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
       }
 
+      const existing = await GrievanceModel.findById(id).lean();
+      if (!existing || !canAccessGrievance(req.user!, existing)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+
       const updated = await transitionGrievanceStatus({
         grievanceId: id,
         toStatus,
@@ -164,7 +552,7 @@ export function createGrievancesRouter(): Router {
         },
       });
 
-      res.status(200).json({ grievance: updated });
+      res.status(200).json({ grievance: toGrievanceDto(updated) });
     } catch (err) {
       next(err);
     }

@@ -6,10 +6,12 @@ import helmet from 'helmet';
 import { getEnv } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { createAdminRoutingRouter } from './routes/adminRouting.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createGrievancesRouter } from './routes/grievances.js';
 import { healthRouter } from './routes/health.js';
+import { createPackagesRouter } from './routes/packages.js';
 
 export function createApp(): Express {
   const env = getEnv();
@@ -40,7 +42,9 @@ export function createApp(): Express {
   app.use('/api', apiLimiter);
 
   app.use('/api/auth', createAuthRouter());
+  app.use('/api/packages', createPackagesRouter());
   app.use('/api/grievances', createGrievancesRouter());
+  app.use('/api/admin', createAdminRoutingRouter());
   app.use('/api/admin/audit', createAuditRouter());
   app.use('/api/audit', createAuditRouter());
 
