@@ -78,6 +78,11 @@ export interface GrievanceItem {
   resolvedAt: string | null;
   closedAt: string | null;
   breached: boolean;
+  satisfactionRating: {
+    score: number;
+    comment: string | null;
+    ratedAt: string;
+  } | null;
   slaRemainingWorkingDays?: number;
   createdAt: string;
   updatedAt: string;
@@ -160,6 +165,10 @@ export interface DashboardSummary {
   averageResolutionTime: {
     resolvedCount: number;
     averageWorkingDays: number;
+  };
+  satisfactionSummary?: {
+    ratedCount: number;
+    averageScore: number;
   };
   breachedCount: number;
 }

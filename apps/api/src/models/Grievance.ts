@@ -12,6 +12,12 @@ export interface IAssignedOfficersSnapshot {
   l3: mongoose.Types.ObjectId;
 }
 
+export interface ISatisfactionRating {
+  score: number;
+  comment: string | null;
+  ratedAt: Date;
+}
+
 export interface IGrievance {
   _id: mongoose.Types.ObjectId;
   number: string;
@@ -37,6 +43,7 @@ export interface IGrievance {
   resolvedAt: Date | null;
   closedAt: Date | null;
   breached: boolean;
+  satisfactionRating: ISatisfactionRating | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +53,15 @@ const assignedOfficersSchema = new Schema<IAssignedOfficersSnapshot>(
     l1: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     l2: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     l3: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { _id: false },
+);
+
+const satisfactionRatingSchema = new Schema<ISatisfactionRating>(
+  {
+    score: { type: Number, required: true, min: 1, max: 5 },
+    comment: { type: String, default: null, trim: true },
+    ratedAt: { type: Date, required: true },
   },
   { _id: false },
 );
@@ -75,6 +91,7 @@ const grievanceSchema = new Schema<IGrievance>(
     resolvedAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
     breached: { type: Boolean, required: true, default: false, index: true },
+    satisfactionRating: { type: satisfactionRatingSchema, default: null },
     createdAt: { type: Date, required: true },
     updatedAt: { type: Date, required: true },
   },

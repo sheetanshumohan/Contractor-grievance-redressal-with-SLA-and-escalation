@@ -85,6 +85,19 @@ export function DashboardView({ onError }: DashboardViewProps) {
             </div>
             <div className="muted small">Exceeded all SLA tiers</div>
           </div>
+          {data.satisfactionSummary && (
+            <div className="kpi-card">
+              <div className="kpi-label">Contractor Satisfaction</div>
+              <div className="kpi-value">
+                {data.satisfactionSummary.ratedCount > 0
+                  ? `${data.satisfactionSummary.averageScore} / 5`
+                  : '—'}
+              </div>
+              <div className="muted small">
+                {data.satisfactionSummary.ratedCount} rating(s) at closure
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

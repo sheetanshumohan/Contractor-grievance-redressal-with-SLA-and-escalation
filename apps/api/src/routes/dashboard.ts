@@ -65,6 +65,7 @@ export function createDashboardRouter(): Router {
           openGrievanceDates,
           resolvedGrievances,
           breachedCount,
+          satisfactionAgg,
         ] = await Promise.all([
           GrievanceModel.aggregate<{ _id: 1 | 2 | 3; count: number }>([
             { $match: openMatch },
@@ -88,6 +89,16 @@ export function createDashboardRouter(): Router {
             { $project: { createdAt: 1, resolvedAt: 1, totalPausedWorkingDays: 1 } },
           ]),
           GrievanceModel.countDocuments({ ...allScopeMatch, breached: true }),
+          GrievanceModel.aggregate<{ _id: null; count: number; avg: number }>([
+            { $match: { ...allScopeMatch, 'satisfactionRating.score': { $ne: null } } },
+            {
+              $group: {
+                _id: null,
+                count: { $sum: 1 },
+                avg: { $avg: '$satisfactionRating.score' },
+              },
+            },
+          ]),
         ]);
 
         // Open by level
@@ -207,6 +218,12 @@ export function createDashboardRouter(): Router {
           };
         });
 
+        const satRow = satisfactionAgg[0];
+        const satisfactionSummary = {
+          ratedCount: satRow?.count ?? 0,
+          averageScore: satRow?.avg ? Math.round(satRow.avg * 100) / 100 : 0,
+        };
+
         res.status(200).json({
           asOf: now.toISOString(),
           openByLevel,
@@ -217,6 +234,7 @@ export function createDashboardRouter(): Router {
             resolvedCount: resolvedGrievances.length,
             averageWorkingDays: averageResolutionWorkingDays,
           },
+          satisfactionSummary,
           breachedCount,
         });
       } catch (err) {

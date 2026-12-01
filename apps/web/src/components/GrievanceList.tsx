@@ -51,9 +51,14 @@ export function GrievanceList({ title, onSelect, onError }: GrievanceListProps) 
     <section className="card">
       <div className="card-header">
         <h2>{title}</h2>
-        <button type="button" className="btn-secondary" onClick={() => void load()}>
-          Refresh
-        </button>
+        <div className="row-actions">
+          <a href="/api/grievances/export.xlsx" className="upload-btn btn-secondary">
+            Export Excel (.xlsx)
+          </a>
+          <button type="button" className="btn-secondary" onClick={() => void load()}>
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="filters-bar">

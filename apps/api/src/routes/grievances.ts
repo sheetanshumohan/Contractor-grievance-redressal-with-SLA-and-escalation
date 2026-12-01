@@ -24,6 +24,7 @@ import {
   ATTACHMENT_VISIBILITIES,
   AttachmentModel,
   AuditLogModel,
+  CompanyModel,
   GRIEVANCE_CATEGORIES,
   GRIEVANCE_STATUSES,
   GrievanceMessageModel,
@@ -37,6 +38,10 @@ import {
 } from '../models/index.js';
 import { auditService } from '../services/auditService.js';
 import { clock } from '../services/clock.js';
+import {
+  buildAcknowledgementPdfBuffer,
+  buildGrievanceRegisterWorkbookBuffer,
+} from '../services/exportService.js';
 import { transitionGrievanceStatus } from '../services/grievanceStateService.js';
 import { notificationService } from '../services/notificationService.js';
 
@@ -99,6 +104,17 @@ const disputeBodySchema = z.object({
 const internalNoteBodySchema = z.object({
   body: z.string().trim().min(1).max(5000),
 });
+
+const ratingBodySchema = z.object({
+  score: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(1000).optional(),
+});
+
+const acceptBodySchema = z
+  .object({
+    rating: ratingBodySchema.optional(),
+  })
+  .optional();
 
 async function resolvePackage(packageId?: string, packageCode?: string) {
   if (!packageId && !packageCode) {
@@ -468,6 +484,93 @@ export function createGrievancesRouter(): Router {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="grievances-export.csv"');
       res.status(200).send([header, ...rows].join('\n'));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/export.xlsx', requireAuth, async (req, res, next) => {
+    try {
+      const filter = buildScopeFilter(req.user!);
+      const grievances = await GrievanceModel.find(filter).sort({ createdAt: -1 }).lean();
+
+      let internalNotesByGrievance: Map<string, { count: number; latest: string }> | undefined;
+      let internalAttCountByGrievance: Map<string, number> | undefined;
+
+      if (req.user!.role !== 'contractor' && grievances.length > 0) {
+        const ids = grievances.map((g) => g._id);
+        const [notes, internalAtts] = await Promise.all([
+          InternalNoteModel.find({ grievanceId: { $in: ids } })
+            .sort({ createdAt: 1 })
+            .lean(),
+          AttachmentModel.find({ grievanceId: { $in: ids }, visibility: 'internal' })
+            .select({ grievanceId: 1 })
+            .lean(),
+        ]);
+
+        internalNotesByGrievance = new Map();
+        for (const n of notes) {
+          const key = n.grievanceId.toString();
+          const prev = internalNotesByGrievance.get(key);
+          internalNotesByGrievance.set(key, {
+            count: (prev?.count ?? 0) + 1,
+            latest: n.body,
+          });
+        }
+
+        internalAttCountByGrievance = new Map();
+        for (const a of internalAtts) {
+          const key = a.grievanceId.toString();
+          internalAttCountByGrievance.set(key, (internalAttCountByGrievance.get(key) ?? 0) + 1);
+        }
+      }
+
+      const buffer = await buildGrievanceRegisterWorkbookBuffer({
+        grievances,
+        role: req.user!.role,
+        internalNotesByGrievance,
+        internalAttCountByGrievance,
+      });
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader('Content-Disposition', 'attachment; filename="grievance-register.xlsx"');
+      res.status(200).send(buffer);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id/acknowledgement.pdf', requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+      }
+      const grievance = await GrievanceModel.findById(id).lean();
+      if (!grievance || !canAccessGrievance(req.user!, grievance)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+
+      const [pkg, company] = await Promise.all([
+        PackageModel.findById(grievance.packageId).lean(),
+        CompanyModel.findById(grievance.companyId).lean(),
+      ]);
+
+      const buffer = await buildAcknowledgementPdfBuffer({
+        grievance,
+        packageLabel: pkg ? `${pkg.code} — ${pkg.name}` : grievance.packageId.toString(),
+        companyName: company ? company.name : grievance.companyId.toString(),
+      });
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${grievance.number}-acknowledgement.pdf"`,
+      );
+      res.status(200).send(buffer);
     } catch (err) {
       next(err);
     }
@@ -846,11 +949,12 @@ export function createGrievancesRouter(): Router {
       if (!mongoose.Types.ObjectId.isValid(id)) {
         throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
       }
+      const body = acceptBodySchema.parse(req.body);
       const existing = await GrievanceModel.findById(id).lean();
       if (!existing || !canAccessGrievance(req.user!, existing)) {
         throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
       }
-      const updated = await transitionGrievanceStatus({
+      let updated = await transitionGrievanceStatus({
         grievanceId: id,
         toStatus: 'Closed',
         actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
@@ -861,7 +965,96 @@ export function createGrievancesRouter(): Router {
           body: `Contractor accepted resolution for ${existing.number}.`,
         },
       });
+
+      if (body?.rating) {
+        const now = await clock.now();
+        const rated = await GrievanceModel.findByIdAndUpdate(
+          id,
+          {
+            $set: {
+              satisfactionRating: {
+                score: body.rating.score,
+                comment: body.rating.comment ?? null,
+                ratedAt: now,
+              },
+              updatedAt: now,
+            },
+          },
+          { new: true, lean: true },
+        );
+        if (rated) {
+          updated = rated;
+          await auditService.record({
+            actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+            action: 'RATE_GRIEVANCE',
+            entity: 'Grievance',
+            entityId: id,
+            field: 'satisfactionRating',
+            oldValue: null,
+            newValue: `${body.rating.score}/5`,
+            businessTime: now,
+            isInternal: false,
+          });
+        }
+      }
+
       res.status(200).json({ grievance: toGrievanceDto(updated) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/rate', requireAuth, requireRole('contractor'), async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+      }
+      const rating = ratingBodySchema.parse(req.body);
+      const existing = await GrievanceModel.findById(id).lean();
+      if (!existing || !canAccessGrievance(req.user!, existing)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+      if (existing.status !== 'Closed') {
+        throw new AppError(
+          400,
+          'INVALID_STATE',
+          'Satisfaction rating can only be submitted after grievance is Closed',
+        );
+      }
+      if (existing.satisfactionRating) {
+        throw new AppError(409, 'ALREADY_RATED', 'Grievance has already been rated');
+      }
+
+      const now = await clock.now();
+      const updated = await GrievanceModel.findByIdAndUpdate(
+        id,
+        {
+          $set: {
+            satisfactionRating: {
+              score: rating.score,
+              comment: rating.comment ?? null,
+              ratedAt: now,
+            },
+            updatedAt: now,
+          },
+        },
+        { new: true, lean: true },
+      );
+
+      await auditService.record({
+        actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+        action: 'RATE_GRIEVANCE',
+        entity: 'Grievance',
+        entityId: id,
+        field: 'satisfactionRating',
+        oldValue: null,
+        newValue: `${rating.score}/5`,
+        businessTime: now,
+        isInternal: false,
+      });
+
+      res.status(200).json({ grievance: toGrievanceDto(updated!) });
     } catch (err) {
       next(err);
     }

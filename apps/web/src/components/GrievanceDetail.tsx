@@ -21,6 +21,8 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
   const [infoRequestText, setInfoRequestText] = useState('');
   const [resolveReplyText, setResolveReplyText] = useState('');
   const [internalNoteText, setInternalNoteText] = useState('');
+  const [ratingScore, setRatingScore] = useState(5);
+  const [ratingComment, setRatingComment] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -187,6 +189,27 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
     }
   };
 
+  const handleSubmitRating = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await apiFetch(`/api/grievances/${grievanceId}/rate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          score: ratingScore,
+          comment: ratingComment.trim() || undefined,
+        }),
+      });
+      setRatingComment('');
+      onToast('Thank you! Satisfaction rating saved.', 'success');
+      await load();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to submit rating', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading) {
     return (
       <section className="card">
@@ -234,6 +257,14 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
             </h2>
           </div>
           <div className="row-actions">
+            <a
+              href={`/api/grievances/${g.id}/acknowledgement.pdf`}
+              className="upload-btn btn-secondary"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Acknowledgement PDF
+            </a>
             {!isClosedOrResolved && (
               <span
                 className={`sla-pill ${
@@ -295,6 +326,15 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
             <dt>Reopen Count</dt>
             <dd>{g.reopenCount}</dd>
           </div>
+          {g.satisfactionRating && (
+            <div>
+              <dt>Satisfaction Rating</dt>
+              <dd>
+                <strong>{g.satisfactionRating.score} / 5</strong>
+                {g.satisfactionRating.comment ? ` — "${g.satisfactionRating.comment}"` : ''}
+              </dd>
+            </div>
+          )}
         </dl>
       </section>
 
@@ -430,6 +470,35 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
               </div>
             </form>
           )}
+        </section>
+      )}
+
+      {isContractor && g.status === 'Closed' && !g.satisfactionRating && (
+        <section className="card action-card">
+          <h3>Rate Your Experience</h3>
+          <form onSubmit={(e) => void handleSubmitRating(e)} className="stack">
+            <label>
+              <span>Satisfaction Score (1–5)</span>
+              <select value={ratingScore} onChange={(e) => setRatingScore(Number(e.target.value))}>
+                <option value={5}>5 — Very Satisfied</option>
+                <option value={4}>4 — Satisfied</option>
+                <option value={3}>3 — Neutral</option>
+                <option value={2}>2 — Dissatisfied</option>
+                <option value={1}>1 — Very Dissatisfied</option>
+              </select>
+            </label>
+            <textarea
+              rows={2}
+              value={ratingComment}
+              onChange={(e) => setRatingComment(e.target.value)}
+              placeholder="Optional feedback comment..."
+            />
+            <div>
+              <button type="submit" disabled={busy}>
+                Submit Rating
+              </button>
+            </div>
+          </form>
         </section>
       )}
 

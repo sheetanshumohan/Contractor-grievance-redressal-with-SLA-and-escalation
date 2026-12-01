@@ -39,6 +39,11 @@ export interface GrievanceSummaryDto {
   resolvedAt: string | null;
   closedAt: string | null;
   breached: boolean;
+  satisfactionRating: {
+    score: number;
+    comment: string | null;
+    ratedAt: string;
+  } | null;
   slaRemainingWorkingDays?: number;
   createdAt: string;
   updatedAt: string;
@@ -119,6 +124,13 @@ export function toGrievanceDto(
     resolvedAt: g.resolvedAt ? g.resolvedAt.toISOString() : null,
     closedAt: g.closedAt ? g.closedAt.toISOString() : null,
     breached: g.breached,
+    satisfactionRating: g.satisfactionRating
+      ? {
+          score: g.satisfactionRating.score,
+          comment: g.satisfactionRating.comment ?? null,
+          ratedAt: g.satisfactionRating.ratedAt.toISOString(),
+        }
+      : null,
     ...(slaRemainingWorkingDays !== undefined ? { slaRemainingWorkingDays } : {}),
     createdAt: g.createdAt.toISOString(),
     updatedAt: g.updatedAt.toISOString(),
