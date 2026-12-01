@@ -69,6 +69,7 @@ export interface GrievanceItem {
     l3: string;
   };
   ackDeadline: string;
+  ackOverdue: boolean;
   acknowledgedAt: string | null;
   originalDeadline: string;
   currentDeadline: string;
@@ -161,6 +162,7 @@ export interface DashboardSummary {
     totalHandled: number;
     breaches: number;
     breachRate: number;
+    ackOverdue: number;
   }>;
   averageResolutionTime: {
     resolvedCount: number;
@@ -171,6 +173,7 @@ export interface DashboardSummary {
     averageScore: number;
   };
   breachedCount: number;
+  ackOverdueCount: number;
 }
 
 export interface AdminUserItem {

@@ -286,6 +286,9 @@ export function GrievanceDetail({ grievanceId, user, onBack, onToast }: Grievanc
             )}
             <span className="level-pill">Level {g.currentLevel}</span>
             <StatusBadge status={g.status} />
+            {g.ackOverdue && (
+              <span className="status-badge badge-ack-overdue">Acknowledgement overdue</span>
+            )}
           </div>
         </div>
 

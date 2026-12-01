@@ -153,25 +153,54 @@ export function createDashboardRouter(): Router {
         const officerFilterMatch =
           user.role === 'admin' ? {} : { fromOfficerId: new mongoose.Types.ObjectId(user.id) };
 
-        const [l1HandledAgg, l2HandledAgg, l3HandledAgg, escalationsByOfficerAgg] =
-          await Promise.all([
-            GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
-              { $match: allScopeMatch },
-              { $group: { _id: '$assignedOfficers.l1', count: { $sum: 1 } } },
-            ]),
-            GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
-              { $match: { ...allScopeMatch, currentLevel: { $gte: 2 } } },
-              { $group: { _id: '$assignedOfficers.l2', count: { $sum: 1 } } },
-            ]),
-            GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
-              { $match: { ...allScopeMatch, currentLevel: 3 } },
-              { $group: { _id: '$assignedOfficers.l3', count: { $sum: 1 } } },
-            ]),
-            EscalationModel.aggregate<{ _id: mongoose.Types.ObjectId; breaches: number }>([
-              { $match: officerFilterMatch },
-              { $group: { _id: '$fromOfficerId', breaches: { $sum: 1 } } },
-            ]),
-          ]);
+        const [
+          l1HandledAgg,
+          l2HandledAgg,
+          l3HandledAgg,
+          escalationsByOfficerAgg,
+          ackOverdueByOfficerAgg,
+        ] = await Promise.all([
+          GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+            { $match: allScopeMatch },
+            { $group: { _id: '$assignedOfficers.l1', count: { $sum: 1 } } },
+          ]),
+          GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+            { $match: { ...allScopeMatch, currentLevel: { $gte: 2 } } },
+            { $group: { _id: '$assignedOfficers.l2', count: { $sum: 1 } } },
+          ]),
+          GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+            { $match: { ...allScopeMatch, currentLevel: 3 } },
+            { $group: { _id: '$assignedOfficers.l3', count: { $sum: 1 } } },
+          ]),
+          EscalationModel.aggregate<{ _id: mongoose.Types.ObjectId; breaches: number }>([
+            { $match: officerFilterMatch },
+            { $group: { _id: '$fromOfficerId', breaches: { $sum: 1 } } },
+          ]),
+          GrievanceModel.aggregate<{ _id: mongoose.Types.ObjectId; ackOverdue: number }>([
+            {
+              $match: {
+                ...allScopeMatch,
+                status: 'Submitted',
+                ackDeadline: { $lt: now },
+              },
+            },
+            {
+              $group: {
+                _id: {
+                  $switch: {
+                    branches: [
+                      { case: { $eq: ['$currentLevel', 1] }, then: '$assignedOfficers.l1' },
+                      { case: { $eq: ['$currentLevel', 2] }, then: '$assignedOfficers.l2' },
+                      { case: { $eq: ['$currentLevel', 3] }, then: '$assignedOfficers.l3' },
+                    ],
+                    default: '$assignedOfficers.l1',
+                  },
+                },
+                ackOverdue: { $sum: 1 },
+              },
+            },
+          ]),
+        ]);
 
         const handledMap = new Map<string, number>();
         for (const group of [l1HandledAgg, l2HandledAgg, l3HandledAgg]) {
@@ -188,7 +217,19 @@ export function createDashboardRouter(): Router {
           breachMap.set(row._id.toString(), row.breaches);
         }
 
-        const officerIds = new Set<string>([...handledMap.keys(), ...breachMap.keys()]);
+        const ackOverdueMap = new Map<string, number>();
+        let ackOverdueCount = 0;
+        for (const row of ackOverdueByOfficerAgg) {
+          if (!row._id) continue;
+          ackOverdueMap.set(row._id.toString(), row.ackOverdue);
+          ackOverdueCount += row.ackOverdue;
+        }
+
+        const officerIds = new Set<string>([
+          ...handledMap.keys(),
+          ...breachMap.keys(),
+          ...ackOverdueMap.keys(),
+        ]);
         if (user.role !== 'admin') {
           // For an officer, scope breachRatePerOfficer to themselves
           for (const id of [...officerIds]) {
@@ -205,6 +246,7 @@ export function createDashboardRouter(): Router {
           const idStr = o._id.toString();
           const totalHandled = handledMap.get(idStr) ?? 0;
           const breaches = breachMap.get(idStr) ?? 0;
+          const ackOverdue = ackOverdueMap.get(idStr) ?? 0;
           const breachRate =
             totalHandled === 0 ? 0 : Math.round((breaches / totalHandled) * 10000) / 100;
           return {
@@ -215,6 +257,7 @@ export function createDashboardRouter(): Router {
             totalHandled,
             breaches,
             breachRate,
+            ackOverdue,
           };
         });
 
@@ -236,6 +279,7 @@ export function createDashboardRouter(): Router {
           },
           satisfactionSummary,
           breachedCount,
+          ackOverdueCount,
         });
       } catch (err) {
         next(err);

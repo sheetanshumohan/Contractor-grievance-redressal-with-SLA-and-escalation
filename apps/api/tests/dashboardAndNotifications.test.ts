@@ -247,4 +247,40 @@ describe('notifications outbox and dashboard aggregations', () => {
     expect(pkg2Dash.status).toBe(200);
     expect(pkg2Dash.body.openByLevel.totalOpen).toBe(0);
   });
+
+  it('counts overdue acknowledgements per officer on /api/dashboard', async () => {
+    await clock.setFixed('2026-12-01T10:00:00+05:30');
+    const app = createApp();
+    const contractor = await loginAs(app, 'contractor1@apex.in', SEED_PASSWORDS.CONTRACTOR);
+    const l1Pkg1 = await loginAs(app, 'l1.pkg1@rodic.in', SEED_PASSWORDS.OFFICER);
+
+    const g1 = (
+      await contractor.post('/api/grievances').send({
+        packageCode: 'PKG-1',
+        category: 'payment delay',
+        subject: 'Ack overdue 1',
+        description: 'Testing dashboard ackOverdue',
+      })
+    ).body.grievance;
+
+    // Before ackDeadline -> 0 overdue
+    const beforeDash = await l1Pkg1.get('/api/dashboard');
+    expect(beforeDash.status).toBe(200);
+    expect(beforeDash.body.ackOverdueCount).toBe(0);
+    expect(beforeDash.body.breachRatePerOfficer[0].ackOverdue).toBe(0);
+
+    // Jump past ackDeadline (2 WD) -> 1 overdue
+    await clock.setFixed(new Date(g1.ackDeadline).getTime() + 1000);
+    const afterDash = await l1Pkg1.get('/api/dashboard');
+    expect(afterDash.status).toBe(200);
+    expect(afterDash.body.ackOverdueCount).toBe(1);
+    expect(afterDash.body.breachRatePerOfficer[0].ackOverdue).toBe(1);
+
+    // Acknowledge -> back to 0 overdue
+    await l1Pkg1.post(`/api/grievances/${g1.id}/acknowledge`);
+    const clearedDash = await l1Pkg1.get('/api/dashboard');
+    expect(clearedDash.status).toBe(200);
+    expect(clearedDash.body.ackOverdueCount).toBe(0);
+    expect(clearedDash.body.breachRatePerOfficer[0].ackOverdue).toBe(0);
+  });
 });

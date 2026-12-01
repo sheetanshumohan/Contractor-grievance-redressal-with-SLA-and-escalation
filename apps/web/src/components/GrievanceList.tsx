@@ -10,11 +10,12 @@ import { StatusBadge } from './StatusBadge';
 
 interface GrievanceListProps {
   title: string;
+  isOfficer?: boolean;
   onSelect: (id: string) => void;
   onError: (message: string) => void;
 }
 
-export function GrievanceList({ title, onSelect, onError }: GrievanceListProps) {
+export function GrievanceList({ title, isOfficer = false, onSelect, onError }: GrievanceListProps) {
   const [grievances, setGrievances] = useState<GrievanceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
@@ -129,6 +130,14 @@ export function GrievanceList({ title, onSelect, onError }: GrievanceListProps) 
                     <td>L{g.currentLevel}</td>
                     <td>
                       <StatusBadge status={g.status} />
+                      {isOfficer && g.ackOverdue && (
+                        <span
+                          className="status-badge badge-ack-overdue"
+                          style={{ marginLeft: '0.35rem' }}
+                        >
+                          Acknowledgement overdue
+                        </span>
+                      )}
                     </td>
                     <td>
                       {isClosedOrResolved ? (

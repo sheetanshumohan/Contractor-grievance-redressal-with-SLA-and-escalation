@@ -246,6 +246,7 @@ export function App() {
                       ? 'All Project Grievances'
                       : 'Assigned Grievances'
                 }
+                isOfficer={user.role !== 'contractor'}
                 onSelect={openGrievance}
                 onError={(msg) => showToast(msg, 'error')}
               />

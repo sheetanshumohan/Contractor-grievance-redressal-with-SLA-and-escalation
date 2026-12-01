@@ -85,6 +85,16 @@ export function DashboardView({ onError }: DashboardViewProps) {
             </div>
             <div className="muted small">Exceeded all SLA tiers</div>
           </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Ack Overdue</div>
+            <div
+              className="kpi-value"
+              style={{ color: data.ackOverdueCount > 0 ? '#b45309' : '#0f172a' }}
+            >
+              {data.ackOverdueCount}
+            </div>
+            <div className="muted small">Submitted past ackDeadline</div>
+          </div>
           {data.satisfactionSummary && (
             <div className="kpi-card">
               <div className="kpi-label">Contractor Satisfaction</div>
@@ -155,6 +165,7 @@ export function DashboardView({ onError }: DashboardViewProps) {
                   <th>Officer</th>
                   <th>Role</th>
                   <th>Handled</th>
+                  <th>Ack Overdue</th>
                   <th>Escalated / Breached</th>
                   <th>Breach Rate</th>
                 </tr>
@@ -168,6 +179,7 @@ export function DashboardView({ onError }: DashboardViewProps) {
                     </td>
                     <td>{o.role.replace('_', ' ')}</td>
                     <td>{o.totalHandled}</td>
+                    <td>{o.ackOverdue}</td>
                     <td>{o.breaches}</td>
                     <td>
                       <strong>{o.breachRate}%</strong>

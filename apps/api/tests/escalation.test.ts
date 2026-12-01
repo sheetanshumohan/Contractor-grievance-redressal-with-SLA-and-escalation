@@ -232,4 +232,46 @@ describe('automatic escalation, concurrency, auto-close, and /api/admin/clock', 
     const adminProd = await loginAs(appProd, 'admin@rodic.in', SEED_PASSWORDS.ADMIN);
     expect((await adminProd.get('/api/admin/clock')).status).toBe(404);
   });
+
+  it('tracks ackOverdue before/after ackDeadline, clears on acknowledge, and does not escalate on missed ack alone', async () => {
+    const { app, contractor, grievance } = await createSubmittedGrievanceAt(
+      '2026-12-01T10:00:00+05:30',
+    );
+    const l1 = await loginAs(app, 'l1.pkg1@rodic.in', SEED_PASSWORDS.OFFICER);
+    const ackDeadline = new Date(grievance.ackDeadline);
+
+    // 1. Before ackDeadline -> ackOverdue is false
+    expect(grievance.ackOverdue).toBe(false);
+    await clock.setFixed(ackDeadline.getTime() - 1000);
+    const beforeAckRes = await l1.get(`/api/grievances/${grievance.id}`);
+    expect(beforeAckRes.status).toBe(200);
+    expect(beforeAckRes.body.grievance.ackOverdue).toBe(false);
+
+    // 2. After ackDeadline -> ackOverdue is true on detail and list
+    await clock.setFixed(ackDeadline.getTime() + 1000);
+    const afterAckRes = await l1.get(`/api/grievances/${grievance.id}`);
+    expect(afterAckRes.status).toBe(200);
+    expect(afterAckRes.body.grievance.ackOverdue).toBe(true);
+
+    const listRes = await l1.get('/api/grievances');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.grievances[0].ackOverdue).toBe(true);
+
+    // 4. Escalation timing is unchanged: missed ack alone does not escalate
+    const sweepAfterAck = await runEscalationSweep();
+    expect(sweepAfterAck.escalations).toBe(0);
+    const stillL1 = await GrievanceModel.findById(grievance.id).lean();
+    expect(stillL1?.currentLevel).toBe(1);
+    expect(stillL1?.status).toBe('Submitted');
+
+    // 3. Once Acknowledged, ackOverdue becomes false
+    const ackedRes = await l1.post(`/api/grievances/${grievance.id}/acknowledge`);
+    expect(ackedRes.status).toBe(200);
+    expect(ackedRes.body.grievance.status).toBe('Acknowledged');
+    expect(ackedRes.body.grievance.ackOverdue).toBe(false);
+
+    const detailAfterAck = await contractor.get(`/api/grievances/${grievance.id}`);
+    expect(detailAfterAck.status).toBe(200);
+    expect(detailAfterAck.body.grievance.ackOverdue).toBe(false);
+  });
 });

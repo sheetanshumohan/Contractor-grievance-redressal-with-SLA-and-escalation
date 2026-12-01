@@ -167,3 +167,4 @@ npm run e2e
 4. **Strict Date ban:** ESLint (`no-restricted-syntax`) and `noForbiddenDate.test.ts` forbid `Date.now()` and `new Date(...)` everywhere outside `clock.ts` and test files.
 5. **Duplicate detection threshold:** `POST /api/grievances/check-duplicates` uses normalised-token Jaccard similarity (`>= 0.5`) across the same company, package, and category within 30 days.
 6. **Attachment storage:** Attachments (max 2 MB; PDF, PNG, JPEG, TXT) are stored in the `attachments` MongoDB collection so all API replicas serve uploads without a shared filesystem volume.
+7. **Acknowledgement vs. resolve deadline:** The 2-working-day acknowledgement deadline is tracked and flagged as overdue, but automatic escalation is driven only by the resolve deadline, as the assignment describes a single deadline per level.

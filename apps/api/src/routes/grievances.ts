@@ -359,7 +359,7 @@ export function createGrievancesRouter(): Router {
             session,
           );
 
-          createdDto = toGrievanceDto(doc!.toObject());
+          createdDto = toGrievanceDto(doc!.toObject(), now);
         });
       } finally {
         await session.endSession();
@@ -422,7 +422,7 @@ export function createGrievancesRouter(): Router {
             now.getTime() > g.currentDeadline.getTime()
               ? -workingDaysBetween(g.currentDeadline, now, holidays)
               : workingDaysBetween(now, g.currentDeadline, holidays);
-          return toGrievanceDto(g, remaining);
+          return toGrievanceDto(g, now, remaining);
         }),
       });
     } catch (err) {
@@ -598,7 +598,7 @@ export function createGrievancesRouter(): Router {
           : workingDaysBetween(now, grievance.currentDeadline, holidays);
 
       const response: Record<string, unknown> = {
-        grievance: toGrievanceDto(grievance, slaRemainingWorkingDays),
+        grievance: toGrievanceDto(grievance, now, slaRemainingWorkingDays),
         messages: messages.map(toMessageDto),
         attachments: attachments.map(toAttachmentDto),
         auditTrail: auditEntries.map(toAuditDto),
@@ -755,7 +755,8 @@ export function createGrievancesRouter(): Router {
         },
       });
 
-      res.status(200).json({ grievance: toGrievanceDto(updated) });
+      const now = await clock.now();
+      res.status(200).json({ grievance: toGrievanceDto(updated, now) });
     } catch (err) {
       next(err);
     }
@@ -787,7 +788,8 @@ export function createGrievancesRouter(): Router {
             body: `Your grievance ${existing.number} has been acknowledged by ${req.user!.name}.`,
           },
         });
-        res.status(200).json({ grievance: toGrievanceDto(updated) });
+        const now = await clock.now();
+        res.status(200).json({ grievance: toGrievanceDto(updated, now) });
       } catch (err) {
         next(err);
       }
@@ -819,7 +821,8 @@ export function createGrievancesRouter(): Router {
             body: `Your grievance ${existing.number} is now under review.`,
           },
         });
-        res.status(200).json({ grievance: toGrievanceDto(updated) });
+        const now = await clock.now();
+        res.status(200).json({ grievance: toGrievanceDto(updated, now) });
       } catch (err) {
         next(err);
       }
@@ -853,7 +856,8 @@ export function createGrievancesRouter(): Router {
             body: message,
           },
         });
-        res.status(200).json({ grievance: toGrievanceDto(updated) });
+        const now = await clock.now();
+        res.status(200).json({ grievance: toGrievanceDto(updated, now) });
       } catch (err) {
         next(err);
       }
@@ -887,7 +891,8 @@ export function createGrievancesRouter(): Router {
             body: reply,
           },
         });
-        res.status(200).json({ grievance: toGrievanceDto(updated) });
+        const now = await clock.now();
+        res.status(200).json({ grievance: toGrievanceDto(updated, now) });
       } catch (err) {
         next(err);
       }
@@ -918,7 +923,8 @@ export function createGrievancesRouter(): Router {
           body: message,
         },
       });
-      res.status(200).json({ grievance: toGrievanceDto(updated) });
+      const now = await clock.now();
+      res.status(200).json({ grievance: toGrievanceDto(updated, now) });
     } catch (err) {
       next(err);
     }
@@ -979,7 +985,8 @@ export function createGrievancesRouter(): Router {
         }
       }
 
-      res.status(200).json({ grievance: toGrievanceDto(updated) });
+      const now = await clock.now();
+      res.status(200).json({ grievance: toGrievanceDto(updated, now) });
     } catch (err) {
       next(err);
     }
@@ -1035,7 +1042,7 @@ export function createGrievancesRouter(): Router {
         isInternal: false,
       });
 
-      res.status(200).json({ grievance: toGrievanceDto(updated!) });
+      res.status(200).json({ grievance: toGrievanceDto(updated!, now) });
     } catch (err) {
       next(err);
     }
@@ -1064,7 +1071,8 @@ export function createGrievancesRouter(): Router {
           body: reason,
         },
       });
-      res.status(200).json({ grievance: toGrievanceDto(updated) });
+      const now = await clock.now();
+      res.status(200).json({ grievance: toGrievanceDto(updated, now) });
     } catch (err) {
       next(err);
     }

@@ -30,6 +30,7 @@ export interface GrievanceSummaryDto {
     l3: string;
   };
   ackDeadline: string;
+  ackOverdue: boolean;
   acknowledgedAt: string | null;
   originalDeadline: string;
   currentDeadline: string;
@@ -93,8 +94,10 @@ export interface AuditEntryDto {
 
 export function toGrievanceDto(
   g: IGrievance,
+  now: Date,
   slaRemainingWorkingDays?: number,
 ): GrievanceSummaryDto {
+  const ackOverdue = g.status === 'Submitted' && now.getTime() > g.ackDeadline.getTime();
   return {
     id: g._id.toString(),
     number: g.number,
@@ -115,6 +118,7 @@ export function toGrievanceDto(
       l3: g.assignedOfficers.l3.toString(),
     },
     ackDeadline: g.ackDeadline.toISOString(),
+    ackOverdue,
     acknowledgedAt: g.acknowledgedAt ? g.acknowledgedAt.toISOString() : null,
     originalDeadline: g.originalDeadline.toISOString(),
     currentDeadline: g.currentDeadline.toISOString(),
