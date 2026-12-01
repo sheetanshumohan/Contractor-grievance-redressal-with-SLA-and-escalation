@@ -1,57 +1,124 @@
 # Contractor Grievance Redressal Portal
 
-A Contractor Grievance Redressal Portal with working-day SLA tracking, clock pause, and automatic escalation for a road construction project.
+A full-stack **Contractor Grievance Redressal Portal with Working-Day SLA Tracking and Automatic Escalation** for a highway road project.
 
-## Quick Start
+---
+
+## One-Command Start
 
 ```bash
 docker compose up --build
 ```
 
-- Web UI: `http://localhost:3000`
-- API Health Check: `http://localhost:4000/health` (and `http://localhost:3000/health`)
+- **Web Portal:** `http://localhost:3000`
+- **API & Health Check:** `http://localhost:4000/health` (also proxied at `http://localhost:3000/health`)
 
-## Architecture (Step 1)
+_(Seed data—admin, 3 road packages, 2 contractor companies, 7 officers across Levels 1–3, current-year holidays, and all 21 `category × package` routing rules—loads automatically on startup.)_
 
-- `apps/api`: Node 20 + Express + TypeScript + Mongoose backend.
-- `apps/web`: React + Vite + TypeScript frontend (served via Nginx in Docker, proxying `/api/*` and `/health` across the `api` replicas).
-- `mongo`: MongoDB 7 single-node replica set (`rs0`) auto-initialised by its Docker healthcheck.
-- `apps/api/src/config/sla.ts`: Centralised SLA constants (all times in `Asia/Kolkata`).
-- `apps/api/src/lib/workingCalendar.ts`: Pure IST working-day calendar arithmetic.
-- `apps/api/src/services/clock.ts`: Shared `systemClock` MongoDB-backed clock service (`now()`, `setFixed()`, `jump()`, `reset()`) with a max 1-second local cache.
+---
 
-## SLA Day-Counting Convention (IST)
+## Why This Stack
 
-All dates and deadlines are evaluated in **IST (`Asia/Kolkata`, UTC+05:30)**:
+| Layer        | Choice                                         | Rationale                                                                                                                                                           |
+| ------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Backend**  | Node 20 + Express + TypeScript                 | Fast, strongly-typed REST API with Zod schema validation, `helmet`, `cookie-parser`, and `express-rate-limit`.                                                      |
+| **Database** | MongoDB 7 (Single-Node Replica Set `rs0`)      | Supports multi-document ACID transactions (`session.withTransaction`) so grievance updates, `escalations`, `auditLog`, and `notificationsOutbox` commit atomically. |
+| **Auth**     | JWT in `httpOnly` Cookies + `bcrypt`           | Prevents XSS token theft while supporting seamless multi-replica stateless auth.                                                                                    |
+| **Frontend** | React + Vite + TypeScript                      | Fast SPA served by Nginx in Docker, load-balancing `/api/*` and `/health` across API replicas.                                                                      |
+| **Testing**  | Vitest + `supertest` + `mongodb-memory-server` | Runs real MongoDB replica-set transactions, concurrency races, and HTTP security attacks in CI/local.                                                               |
 
-- **Non-working days:** Every Sunday, the **2nd and 4th Saturday** of each month (1st, 3rd, and 5th Saturdays are working days), and any holiday configured in the database.
-- **Effective start day (Day 0):**
-  - If a grievance is submitted on a working day **at or before 18:00:00 IST**, Day 0 is that same IST calendar day.
-  - If submitted **after 18:00:00 IST** or on a **non-working day**, Day 0 is the next working day.
-- **Deadlines:** `addWorkingDays(start, N)` sets the deadline to **18:00:00 IST** on the **Nth working day strictly after Day 0**.
-- **Pauses:** `countPausedWorkingDays(pausedAt, resumedAt)` counts working days in the half-open IST calendar-day interval `(day(pausedAt), day(resumedAt)]`, so resuming shifts the deadline forward by the exact number of working days elapsed during the pause.
-- **Reopened Grievances:** A contractor may reopen a `Resolved` grievance within `REOPEN_WINDOW_DAYS` (10 days) of `resolvedAt`. On reopen:
-  - **Level:** The grievance stays at the **same `currentLevel`** at which it was resolved (Level 1, 2, or 3).
-  - **New Deadline:** `currentDeadline` is reset to `18:00:00 IST` of the Nth working day after `effectiveStartDate(reopenedAt)` using that level's resolution SLA (`L1 = 7`, `L2 = 5`, `L3 = 5` working days), and `reopenCount` is incremented.
-- **Escalation & Acknowledgement Logic for Escalated Levels:**
-  - Every 30 seconds (plus on startup), the background scheduler sweeps open grievances (`Submitted`, `Acknowledged`, `Under review`, `Reopened` with `breached: false`) whose `currentDeadline <= clock.now()`.
-  - Each overdue level escalates at most once (`escalations` unique index on `{ grievanceId, fromLevel }`): Level 1 -> Level 2 (+5 working days), Level 2 -> Level 3 (+5 working days), Level 3 -> `Breached` (`status: 'Breached'`, `breached: true`).
-  - Escalated levels (Level 2 and Level 3) do **not** require a separate acknowledgement deadline; they receive a single 5-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS` / `L3_RESOLVE_WORKING_DAYS`) from the escalation moment. If a grievance was still `Submitted` when escalated, the receiving L2/L3 officer can acknowledge it (`Submitted -> Acknowledged`) and proceed with review.
-  - `Resolved` grievances with no contractor reply for `AUTO_CLOSE_WORKING_DAYS` (10 working days) are automatically transitioned to `Closed`.
-- **Variant A (High-Value Escalation Bypass):**
-  - Implemented in `apps/api/src/lib/variantRules.ts` using `SLA_CONFIG.HIGH_VALUE_THRESHOLD_INR` (`2,500,000` INR / ₹25 lakh).
-  - Grievances with `amount > 2,500,000` (strictly greater) skip Level 1 and start at `currentLevel = 2` with a `5`-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS`).
-  - The `assignedOfficers` snapshot still stores `{ l1, l2, l3 }`, the Level 2 officer must acknowledge (`ackDeadline = 2` working days), and an audit entry `"started at Level 2: amount over threshold"` is recorded. Escalation proceeds normally `Level 2 -> Level 3 -> Breached`.
+---
 
-## Local Development
+## Architecture Diagram
 
-```bash
-npm install
-npm run lint
-npm test
-npm run typecheck
+```mermaid
+flowchart LR
+  User["Browser (Contractor / Officer / Admin)"] -->|"Port 3000 (SPA) / Port 4000 (API)"| Nginx["web (Nginx Reverse Proxy)"]
+  Nginx -->|"Round-Robin DNS (api:4000)"| Api1["api-1 (Express + Scheduler)"]
+  Nginx -->|"Round-Robin DNS (api:4000)"| Api2["api-2 (Express + Scheduler)"]
+  Api1 -->|"Transactions + Unique Indexes"| Mongo["mongo (Replica Set rs0)"]
+  Api2 -->|"Transactions + Unique Indexes"| Mongo
 ```
 
+---
+
+## Data Model Diagram
+
+```mermaid
+erDiagram
+  COMPANIES ||--o{ USERS : employs
+  COMPANIES ||--o{ GRIEVANCES : raises
+  PACKAGES ||--o{ ROUTING_RULES : configures
+  PACKAGES ||--o{ GRIEVANCES : scopes
+  USERS ||--o{ GRIEVANCES : creates
+  GRIEVANCES ||--o{ GRIEVANCE_MESSAGES : "public thread"
+  GRIEVANCES ||--o{ INTERNAL_NOTES : "private notes (separate)"
+  GRIEVANCES ||--o{ ATTACHMENTS : "public | internal"
+  GRIEVANCES ||--o{ ESCALATIONS : "unique(grievanceId, fromLevel)"
+  GRIEVANCES ||--o{ NOTIFICATIONS_OUTBOX : "email + in_app"
+  GRIEVANCES ||--o{ AUDIT_LOG : "hash-chained append-only"
+```
+
+---
+
+## Working-Day SLA Convention (IST)
+
+All dates, deadlines, and cutoffs are evaluated in **IST (`Asia/Kolkata`, UTC+05:30)** by the single pure module [apps/api/src/lib/workingCalendar.ts](apps/api/src/lib/workingCalendar.ts), using [apps/api/src/config/sla.ts](apps/api/src/config/sla.ts) (one-line edits for every SLA constant):
+
+- **Non-working days:** Every Sunday, the **2nd and 4th Saturday** of each month (1st, 3rd, and 5th Saturdays are working days), and any holiday in the `holidays` collection.
+- **Effective start day (Day 0):**
+  - Submitted on a working day **at or before 18:00:00 IST** → Day 0 is that same IST calendar day.
+  - Submitted **after 18:00:00 IST** or on a **non-working day** → Day 0 is the next working day.
+- **Deadlines:** `addWorkingDays(start, N)` sets the deadline to **18:00:00 IST** on the **Nth working day strictly after Day 0** (`L1 ack = 2`, `L1 resolve = 7`, `L2 = 5`, `L3 = 5`, `Auto-close = 10` working days).
+- **Clock Pause:** While `Awaiting contractor`, `pausedAt` is recorded and the escalation scheduler skips the grievance. On contractor reply, `countPausedWorkingDays(pausedAt, now)` shifts `currentDeadline` forward by the exact paused working days while `originalDeadline` remains unchanged.
+- **Reopened Grievances:** A contractor may dispute a `Resolved` grievance within `REOPEN_WINDOW_DAYS` (10 days). On reopen, it stays at the **same `currentLevel`** (`1`, `2`, or `3`) and receives a fresh resolution deadline (`L1 = 7`, `L2 = 5`, `L3 = 5` working days) from `effectiveStartDate(reopenedAt)`.
+
+---
+
+## Escalation Idempotency Design
+
+Automatic escalation ([apps/api/src/services/escalationService.ts](apps/api/src/services/escalationService.ts) & [apps/api/src/services/scheduler.ts](file:///c:/Users/VICTUS/Desktop/Rodic%20Assignment/apps/api/src/services/scheduler.ts)) runs an in-process sweep on startup (catch-up) and every 30 seconds across all API replicas without HTTP triggers:
+
+1. **Guarded Atomic Claim:** `GrievanceModel.findOneAndUpdate` filters on `{ _id, currentLevel: N, status: { $in: OPEN_ESCALATABLE_STATUSES }, breached: false, currentDeadline: { $lte: now } }` inside a MongoDB transaction. If another replica already claimed level `N`, `findOneAndUpdate` returns `null` and aborts cleanly.
+2. **Database Unique Index:** `escalations` has a unique compound index `{ grievanceId: 1, fromLevel: 1 }`. Even under simultaneous sweeps, a second insert for the same level throws `E11000` and rolls back the entire transaction.
+3. **Sequential Multi-Level Catch-Up:** After a large clock jump, the sweep loops level-by-level (`1 -> 2 -> 3 -> Breached`), computing each level's `+5` working-day deadline from the prior expired deadline.
+4. **Escalated-Level Acknowledgement:** Level 2 and Level 3 receive a single 5-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS` / `L3_RESOLVE_WORKING_DAYS`). If a grievance escalated while still `Submitted`, the receiving L2/L3 officer can acknowledge it (`Submitted -> Acknowledged`) and continue review.
+
+---
+
+## Private-Notes Security & Audit Integrity
+
+- **Separate Collection:** Internal notes live in `internalNotes` (never embedded on `grievances`).
+- **Role-Gated Routes & DTO Whitelisting:**
+  - `GET/POST /api/grievances/:id/internal-notes` and `GET /api/internal-notes/:noteId` require `l1_officer | l2_officer | l3_officer | admin` (`403` for contractors).
+  - `GET /api/grievances/:id` omits `internalNotes`, filters `attachments` by `visibility: 'public'`, and filters `auditTrail` by `isInternal: false` for contractors.
+  - `GET /api/grievances/export` (CSV) and `GET /api/grievances/export.xlsx` (Excel) exclude all internal columns and cross-company rows for contractors.
+  - `GET /api/grievances/:id` returns `404` when a contractor requests another company's grievance.
+- **NoSQL Injection & Abuse Protection:** Global operator sanitizer ([apps/api/src/middleware/sanitize.ts](apps/api/src/middleware/sanitize.ts)) rejects `$`-prefixed or `.`-containing keys (`400`), `helmet` headers, `httpOnly` + `SameSite=Lax` JWT cookies, `multer` 2 MB + MIME allowlist, and login rate limiting (`429`).
+- **Hash-Chained Append-Only Audit Log:** Each `auditLog` entry stores `seq`, `prevHash`, and SHA-256 `hash`; Mongoose pre-hooks reject updates/deletes, no edit/delete routes exist, and `GET /api/admin/audit/verify` detects any raw DB tampering.
+
+---
+
+## Test Clock Usage (`DEV_MODE=true`)
+
+Business logic never calls `Date.now()` or `new Date()` (enforced by ESLint `no-restricted-syntax` and `noForbiddenDate.test.ts`). All time flows through `clock.now()` ([apps/api/src/services/clock.ts](apps/api/src/services/clock.ts)), backed by the `systemClock` MongoDB collection with a `<= 1s` cache across replicas.
+
+When `DEV_MODE=true` (returns `404` when `false`), admins can control time via **Admin → Test Clock (DEV)** in the UI or via API:
+
+- `POST /api/admin/clock/set` `{ "date": "2026-12-04T17:00:00+05:30" }`
+- `POST /api/admin/clock/jump` `{ "days": 7, "hours": 2 }`
+- `POST /api/admin/clock/reset`
+
+---
+
+## Variant A: High-Value Escalation Bypass
+
+- Configured in [apps/api/src/config/sla.ts](apps/api/src/config/sla.ts) (`HIGH_VALUE_THRESHOLD_INR: 2_500_000`) and isolated in [apps/api/src/lib/variantRules.ts](apps/api/src/lib/variantRules.ts).
+- Grievances with `amount > 2,500,000` (strictly greater than ₹25 lakh) skip Level 1 and start at `currentLevel = 2` with a `5`-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS`).
+- `assignedOfficers` still snapshots `{ l1, l2, l3 }`, the Level 2 officer must still acknowledge, and an audit entry `"started at Level 2: amount over threshold"` is recorded. Escalation proceeds `Level 2 -> Level 3 -> Breached`.
+
+---
+
 ## Seed Logins (Auto-Seeded on Startup)
 
 | Role                    | Email                   | Password         | Scope / Notes                 |
@@ -69,28 +136,34 @@ npm run typecheck
 | Level 3 Officer         | `l3.hq1@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 1)        |
 | Level 3 Officer         | `l3.hq2@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 2 & 3)    |
 
-## Seed Logins (Auto-Seeded on Startup)
+---
 
-| Role                    | Email                   | Password         | Scope / Notes                 |
-| ----------------------- | ----------------------- | ---------------- | ----------------------------- |
-| Admin                   | `admin@rodic.in`        | `Admin@123`      | Full portal admin             |
-| Contractor (Apex)       | `contractor1@apex.in`   | `Contractor@123` | Apex InfraBuild Pvt Ltd       |
-| Contractor (Apex)       | `contractor2@apex.in`   | `Contractor@123` | Apex InfraBuild Pvt Ltd       |
-| Contractor (Bharat)     | `contractor1@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
-| Contractor (Bharat)     | `contractor2@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
-| Level 1 Officer (Pkg 1) | `l1.pkg1@rodic.in`      | `Officer@123`    | Package 1 Engineer            |
-| Level 1 Officer (Pkg 2) | `l1.pkg2@rodic.in`      | `Officer@123`    | Package 2 Engineer            |
-| Level 1 Officer (Pkg 3) | `l1.pkg3@rodic.in`      | `Officer@123`    | Package 3 Engineer            |
-| Level 2 Officer         | `l2.north@rodic.in`     | `Officer@123`    | Project Director (Pkg 1 & 2)  |
-| Level 2 Officer         | `l2.south@rodic.in`     | `Officer@123`    | Project Director (Pkg 3)      |
-| Level 3 Officer         | `l3.hq1@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 1)        |
-| Level 3 Officer         | `l3.hq2@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 2 & 3)    |
+## Running Tests & E2E
+
+```bash
+# Install dependencies (local dev)
+npm install
+
+# Lint, Typecheck, and Production Build
+npm run lint
+npm run typecheck
+npm run build
+
+# Unit & Integration Tests (13 test files, 64 tests via mongodb-memory-server replica set)
+npm test
+
+# End-to-End Panel Scenario against running Docker Compose stack
+docker compose up -d --wait
+npm run e2e
+```
+
+---
 
 ## Assumptions
 
-1. **Multi-replica API routing in Docker Compose:** Because `api` runs with `deploy.replicas: ${API_REPLICAS:-2}`, Docker cannot bind a fixed host port directly to each replica container. The `web` Nginx container acts as the reverse proxy and load-balances across `api:4000` via Docker DNS, exposing the web app on host port `3000` and API traffic on host port `4000` (as well as `/api/*` and `/health` on port `3000`).
-2. **Clock module caching and precision:** `clock.now()` is asynchronous because it reads the shared `systemClock` document in MongoDB (cached for at most `CLOCK_CACHE_TTL_MS`, capped at `1000ms`), ensuring all API replicas converge within 1 second after `setFixed()`, `jump()`, or `reset()`.
-3. **`clock.jump(ms)` behaviour across modes:** Calling `clock.jump(ms)` while in `real` mode switches to `offset` mode with offset `ms`; calling it in `offset` mode adds `ms` to the existing offset; calling it in `fixed` mode advances the fixed timestamp by `ms`.
-4. **Strict Date ban:** ESLint (`no-restricted-syntax`) forbids both `Date.now()` and `new Date(...)` everywhere in `apps/api/src` and `apps/web/src` except `apps/api/src/services/clock.ts` and test files.
-5. **Duplicate detection threshold:** `POST /api/grievances/check-duplicates` uses normalised-token Jaccard similarity (lowercase, alphanumeric tokens) with a threshold of `0.5` across grievances from the same company, package, and category within the last `30` days.
-6. **Attachment storage:** Attachments (max 2 MB; PDF, PNG, JPEG, TXT) are stored as base64 in the `attachments` MongoDB collection so all API replicas can serve and store uploads without requiring a shared filesystem volume.
+1. **Multi-replica API routing in Docker Compose:** `api` runs with `deploy.replicas: ${API_REPLICAS:-2}` without binding fixed host ports directly; `web` (Nginx) load-balances `/api/*` and `/health` across `api:4000` via Docker DNS on host ports `3000` and `4000`.
+2. **Clock module caching and precision:** `clock.now()` is async, reads the shared `systemClock` document in MongoDB, and caches for at most `1000ms` so all replicas converge within 1 second.
+3. **`clock.jump(ms)` across modes:** Jumping in `real` mode switches to `offset`; jumping in `offset` adds to the offset; jumping in `fixed` advances the fixed timestamp.
+4. **Strict Date ban:** ESLint (`no-restricted-syntax`) and `noForbiddenDate.test.ts` forbid `Date.now()` and `new Date(...)` everywhere outside `clock.ts` and test files.
+5. **Duplicate detection threshold:** `POST /api/grievances/check-duplicates` uses normalised-token Jaccard similarity (`>= 0.5`) across the same company, package, and category within 30 days.
+6. **Attachment storage:** Attachments (max 2 MB; PDF, PNG, JPEG, TXT) are stored in the `attachments` MongoDB collection so all API replicas serve uploads without a shared filesystem volume.
