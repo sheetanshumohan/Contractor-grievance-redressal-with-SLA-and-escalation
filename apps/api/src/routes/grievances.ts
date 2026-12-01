@@ -78,6 +78,22 @@ const transitionSchema = z.object({
   toStatus: z.enum(GRIEVANCE_STATUSES),
 });
 
+const messageBodySchema = z.object({
+  message: z.string().trim().min(1).max(5000),
+});
+
+const resolveBodySchema = z.object({
+  reply: z.string().trim().min(1).max(5000),
+});
+
+const disputeBodySchema = z.object({
+  reason: z.string().trim().min(1).max(5000),
+});
+
+const internalNoteBodySchema = z.object({
+  body: z.string().trim().min(1).max(5000),
+});
+
 async function resolvePackage(packageId?: string, packageCode?: string) {
   if (!packageId && !packageCode) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Either packageId or packageCode is required');
@@ -557,6 +573,296 @@ export function createGrievancesRouter(): Router {
       next(err);
     }
   });
+
+  // Officer actions
+  router.post(
+    '/:id/acknowledge',
+    requireAuth,
+    requireRole('l1_officer', 'l2_officer', 'l3_officer'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        const existing = await GrievanceModel.findById(id).lean();
+        if (!existing || !canAccessGrievance(req.user!, existing)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+        const updated = await transitionGrievanceStatus({
+          grievanceId: id,
+          toStatus: 'Acknowledged',
+          actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+          notify: {
+            recipientTarget: 'contractor',
+            eventType: 'GRIEVANCE_ACKNOWLEDGED',
+            subject: `Grievance ${existing.number} acknowledged`,
+            body: `Your grievance ${existing.number} has been acknowledged by ${req.user!.name}.`,
+          },
+        });
+        res.status(200).json({ grievance: toGrievanceDto(updated) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/:id/start-review',
+    requireAuth,
+    requireRole('l1_officer', 'l2_officer', 'l3_officer'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        const existing = await GrievanceModel.findById(id).lean();
+        if (!existing || !canAccessGrievance(req.user!, existing)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+        const updated = await transitionGrievanceStatus({
+          grievanceId: id,
+          toStatus: 'Under review',
+          actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+          notify: {
+            recipientTarget: 'contractor',
+            eventType: 'GRIEVANCE_UNDER_REVIEW',
+            subject: `Grievance ${existing.number} under review`,
+            body: `Your grievance ${existing.number} is now under review.`,
+          },
+        });
+        res.status(200).json({ grievance: toGrievanceDto(updated) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/:id/request-info',
+    requireAuth,
+    requireRole('l1_officer', 'l2_officer', 'l3_officer'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        const { message } = messageBodySchema.parse(req.body);
+        const existing = await GrievanceModel.findById(id).lean();
+        if (!existing || !canAccessGrievance(req.user!, existing)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+        const updated = await transitionGrievanceStatus({
+          grievanceId: id,
+          toStatus: 'Awaiting contractor',
+          actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+          publicMessage: { kind: 'officer_request', body: message },
+          notify: {
+            recipientTarget: 'contractor',
+            eventType: 'GRIEVANCE_INFO_REQUESTED',
+            subject: `Information requested for ${existing.number}`,
+            body: message,
+          },
+        });
+        res.status(200).json({ grievance: toGrievanceDto(updated) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/:id/resolve',
+    requireAuth,
+    requireRole('l1_officer', 'l2_officer', 'l3_officer'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        const { reply } = resolveBodySchema.parse(req.body);
+        const existing = await GrievanceModel.findById(id).lean();
+        if (!existing || !canAccessGrievance(req.user!, existing)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+        const updated = await transitionGrievanceStatus({
+          grievanceId: id,
+          toStatus: 'Resolved',
+          actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+          publicMessage: { kind: 'resolution', body: reply },
+          notify: {
+            recipientTarget: 'contractor',
+            eventType: 'GRIEVANCE_RESOLVED',
+            subject: `Grievance ${existing.number} resolved`,
+            body: reply,
+          },
+        });
+        res.status(200).json({ grievance: toGrievanceDto(updated) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Contractor actions
+  router.post('/:id/reply', requireAuth, requireRole('contractor'), async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+      }
+      const { message } = messageBodySchema.parse(req.body);
+      const existing = await GrievanceModel.findById(id).lean();
+      if (!existing || !canAccessGrievance(req.user!, existing)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+      const updated = await transitionGrievanceStatus({
+        grievanceId: id,
+        toStatus: 'Under review',
+        actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+        publicMessage: { kind: 'contractor_reply', body: message },
+        notify: {
+          recipientTarget: 'current_officer',
+          eventType: 'CONTRACTOR_REPLIED',
+          subject: `Contractor replied on ${existing.number}`,
+          body: message,
+        },
+      });
+      res.status(200).json({ grievance: toGrievanceDto(updated) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/accept', requireAuth, requireRole('contractor'), async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+      }
+      const existing = await GrievanceModel.findById(id).lean();
+      if (!existing || !canAccessGrievance(req.user!, existing)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+      const updated = await transitionGrievanceStatus({
+        grievanceId: id,
+        toStatus: 'Closed',
+        actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+        notify: {
+          recipientTarget: 'current_officer',
+          eventType: 'GRIEVANCE_CLOSED',
+          subject: `Grievance ${existing.number} accepted and closed`,
+          body: `Contractor accepted resolution for ${existing.number}.`,
+        },
+      });
+      res.status(200).json({ grievance: toGrievanceDto(updated) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/dispute', requireAuth, requireRole('contractor'), async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+      }
+      const { reason } = disputeBodySchema.parse(req.body);
+      const existing = await GrievanceModel.findById(id).lean();
+      if (!existing || !canAccessGrievance(req.user!, existing)) {
+        throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+      }
+      const updated = await transitionGrievanceStatus({
+        grievanceId: id,
+        toStatus: 'Reopened',
+        actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+        publicMessage: { kind: 'reopen', body: reason },
+        notify: {
+          recipientTarget: 'current_officer',
+          eventType: 'GRIEVANCE_REOPENED',
+          subject: `Grievance ${existing.number} disputed and reopened`,
+          body: reason,
+        },
+      });
+      res.status(200).json({ grievance: toGrievanceDto(updated) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Internal notes (strictly officer / admin only)
+  router.get(
+    '/:id/internal-notes',
+    requireAuth,
+    requireRole('l1_officer', 'l2_officer', 'l3_officer', 'admin'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        const existing = await GrievanceModel.findById(id).lean();
+        if (!existing || !canAccessGrievance(req.user!, existing)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+        const notes = await InternalNoteModel.find({ grievanceId: existing._id })
+          .sort({ createdAt: 1 })
+          .lean();
+        res.status(200).json({ internalNotes: notes.map(toInternalNoteDto) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/:id/internal-notes',
+    requireAuth,
+    requireRole('l1_officer', 'l2_officer', 'l3_officer', 'admin'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+          throw new AppError(400, 'INVALID_ID', 'Invalid grievance ID');
+        }
+        const { body } = internalNoteBodySchema.parse(req.body);
+        const existing = await GrievanceModel.findById(id).lean();
+        if (!existing || !canAccessGrievance(req.user!, existing)) {
+          throw new AppError(404, 'GRIEVANCE_NOT_FOUND', 'Grievance not found');
+        }
+
+        const now = await clock.now();
+        const [note] = await InternalNoteModel.create([
+          {
+            grievanceId: existing._id,
+            authorId: new mongoose.Types.ObjectId(req.user!.id),
+            authorRole: req.user!.role,
+            body,
+            createdAt: now,
+          },
+        ]);
+
+        await auditService.record({
+          actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+          action: 'ADD_INTERNAL_NOTE',
+          entity: 'Grievance',
+          entityId: existing._id.toString(),
+          field: 'internalNote',
+          oldValue: null,
+          newValue: '[INTERNAL_NOTE]',
+          businessTime: now,
+          isInternal: true,
+        });
+
+        res.status(201).json({ internalNote: toInternalNoteDto(note!.toObject()) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   return router;
 }

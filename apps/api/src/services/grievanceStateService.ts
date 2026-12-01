@@ -9,13 +9,16 @@ import {
 } from '../lib/workingCalendar.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
+  GrievanceMessageModel,
   GrievanceModel,
   HolidayModel,
   type GrievanceStatus,
   type IGrievance,
+  type MessageKind,
 } from '../models/index.js';
 import { auditService, type AuditActor } from './auditService.js';
 import { clock } from './clock.js';
+import { notificationService } from './notificationService.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -35,6 +38,17 @@ export interface TransitionGrievanceParams {
   toStatus: GrievanceStatus;
   actor: AuditActor & { role: TransitionActorRole };
   holidays?: HolidayInput;
+  publicMessage?: {
+    kind: MessageKind;
+    body: string;
+  };
+  notify?: {
+    recipientId?: string;
+    recipientTarget?: 'contractor' | 'current_officer';
+    eventType: string;
+    subject: string;
+    body: string;
+  };
 }
 
 export async function transitionGrievanceStatus(
@@ -110,6 +124,51 @@ export async function transitionGrievanceStatus(
         },
         session,
       );
+
+      if (params.publicMessage && params.actor.id && params.actor.role !== 'system') {
+        await GrievanceMessageModel.create(
+          [
+            {
+              grievanceId: grievance._id,
+              senderId: new mongoose.Types.ObjectId(params.actor.id),
+              senderRole: params.actor.role,
+              kind: params.publicMessage.kind,
+              body: params.publicMessage.body,
+              createdAt: now,
+            },
+          ],
+          { session },
+        );
+      }
+
+      if (params.notify) {
+        let recipientId = params.notify.recipientId;
+        if (!recipientId && params.notify.recipientTarget === 'contractor') {
+          recipientId = grievance.createdBy.toString();
+        } else if (!recipientId && params.notify.recipientTarget === 'current_officer') {
+          const lvl = grievance.currentLevel;
+          recipientId =
+            lvl === 1
+              ? grievance.assignedOfficers.l1.toString()
+              : lvl === 2
+                ? grievance.assignedOfficers.l2.toString()
+                : grievance.assignedOfficers.l3.toString();
+        }
+
+        if (recipientId) {
+          await notificationService.enqueue(
+            {
+              grievanceId: grievance._id.toString(),
+              recipientId,
+              eventType: params.notify.eventType,
+              subject: params.notify.subject,
+              body: params.notify.body,
+              createdAt: now,
+            },
+            session,
+          );
+        }
+      }
 
       updatedGrievance = grievance.toObject();
     });

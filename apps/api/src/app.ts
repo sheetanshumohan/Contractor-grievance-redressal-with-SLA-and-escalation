@@ -9,8 +9,11 @@ import { requestLogger } from './middleware/requestLogger.js';
 import { createAdminRoutingRouter } from './routes/adminRouting.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createDevClockRouter } from './routes/devClock.js';
 import { createGrievancesRouter } from './routes/grievances.js';
 import { healthRouter } from './routes/health.js';
+import { createInternalNotesRouter } from './routes/internalNotes.js';
+import { createNotificationsRouter } from './routes/notifications.js';
 import { createPackagesRouter } from './routes/packages.js';
 
 export function createApp(): Express {
@@ -44,9 +47,14 @@ export function createApp(): Express {
   app.use('/api/auth', createAuthRouter());
   app.use('/api/packages', createPackagesRouter());
   app.use('/api/grievances', createGrievancesRouter());
+  app.use('/api/internal-notes', createInternalNotesRouter());
+  app.use('/api/notifications', createNotificationsRouter());
   app.use('/api/admin', createAdminRoutingRouter());
   app.use('/api/admin/audit', createAuditRouter());
   app.use('/api/audit', createAuditRouter());
+  if (env.DEV_MODE) {
+    app.use('/api/dev/clock', createDevClockRouter());
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);
