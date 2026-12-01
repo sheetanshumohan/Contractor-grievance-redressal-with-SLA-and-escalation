@@ -30,6 +30,9 @@ All dates and deadlines are evaluated in **IST (`Asia/Kolkata`, UTC+05:30)**:
   - If submitted **after 18:00:00 IST** or on a **non-working day**, Day 0 is the next working day.
 - **Deadlines:** `addWorkingDays(start, N)` sets the deadline to **18:00:00 IST** on the **Nth working day strictly after Day 0**.
 - **Pauses:** `countPausedWorkingDays(pausedAt, resumedAt)` counts working days in the half-open IST calendar-day interval `(day(pausedAt), day(resumedAt)]`, so resuming shifts the deadline forward by the exact number of working days elapsed during the pause.
+- **Reopened Grievances:** A contractor may reopen a `Resolved` grievance within `REOPEN_WINDOW_DAYS` (10 days) of `resolvedAt`. On reopen:
+  - **Level:** The grievance stays at the **same `currentLevel`** at which it was resolved (Level 1, 2, or 3).
+  - **New Deadline:** `currentDeadline` is reset to `18:00:00 IST` of the Nth working day after `effectiveStartDate(reopenedAt)` using that level's resolution SLA (`L1 = 7`, `L2 = 5`, `L3 = 5` working days), and `reopenCount` is incremented.
 
 ## Local Development
 
@@ -59,20 +62,20 @@ npm run typecheck
 
 ## Seed Logins (Auto-Seeded on Startup)
 
-| Role | Email | Password | Scope / Notes |
-| --- | --- | --- | --- |
-| Admin | `admin@rodic.in` | `Admin@123` | Full portal admin |
-| Contractor (Apex) | `contractor1@apex.in` | `Contractor@123` | Apex InfraBuild Pvt Ltd |
-| Contractor (Apex) | `contractor2@apex.in` | `Contractor@123` | Apex InfraBuild Pvt Ltd |
-| Contractor (Bharat) | `contractor1@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
-| Contractor (Bharat) | `contractor2@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
-| Level 1 Officer (Pkg 1) | `l1.pkg1@rodic.in` | `Officer@123` | Package 1 Engineer |
-| Level 1 Officer (Pkg 2) | `l1.pkg2@rodic.in` | `Officer@123` | Package 2 Engineer |
-| Level 1 Officer (Pkg 3) | `l1.pkg3@rodic.in` | `Officer@123` | Package 3 Engineer |
-| Level 2 Officer | `l2.north@rodic.in` | `Officer@123` | Project Director (Pkg 1 & 2) |
-| Level 2 Officer | `l2.south@rodic.in` | `Officer@123` | Project Director (Pkg 3) |
-| Level 3 Officer | `l3.hq1@rodic.in` | `Officer@123` | Chief Engineer (Pkg 1) |
-| Level 3 Officer | `l3.hq2@rodic.in` | `Officer@123` | Chief Engineer (Pkg 2 & 3) |
+| Role                    | Email                   | Password         | Scope / Notes                 |
+| ----------------------- | ----------------------- | ---------------- | ----------------------------- |
+| Admin                   | `admin@rodic.in`        | `Admin@123`      | Full portal admin             |
+| Contractor (Apex)       | `contractor1@apex.in`   | `Contractor@123` | Apex InfraBuild Pvt Ltd       |
+| Contractor (Apex)       | `contractor2@apex.in`   | `Contractor@123` | Apex InfraBuild Pvt Ltd       |
+| Contractor (Bharat)     | `contractor1@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
+| Contractor (Bharat)     | `contractor2@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
+| Level 1 Officer (Pkg 1) | `l1.pkg1@rodic.in`      | `Officer@123`    | Package 1 Engineer            |
+| Level 1 Officer (Pkg 2) | `l1.pkg2@rodic.in`      | `Officer@123`    | Package 2 Engineer            |
+| Level 1 Officer (Pkg 3) | `l1.pkg3@rodic.in`      | `Officer@123`    | Package 3 Engineer            |
+| Level 2 Officer         | `l2.north@rodic.in`     | `Officer@123`    | Project Director (Pkg 1 & 2)  |
+| Level 2 Officer         | `l2.south@rodic.in`     | `Officer@123`    | Project Director (Pkg 3)      |
+| Level 3 Officer         | `l3.hq1@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 1)        |
+| Level 3 Officer         | `l3.hq2@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 2 & 3)    |
 
 ## Assumptions
 

@@ -3,6 +3,9 @@ import { AppError } from '../middleware/errorHandler.js';
 
 export interface IAuditLog {
   _id: mongoose.Types.ObjectId;
+  seq: number;
+  prevHash: string;
+  hash: string;
   entityType: string;
   entityId: string;
   actorId: mongoose.Types.ObjectId | null;
@@ -12,11 +15,15 @@ export interface IAuditLog {
   field: string;
   oldValue: unknown;
   newValue: unknown;
+  isInternal: boolean;
   occurredAt: Date;
 }
 
 const auditLogSchema = new Schema<IAuditLog>(
   {
+    seq: { type: Number, required: true, unique: true },
+    prevHash: { type: String, required: true },
+    hash: { type: String, required: true },
     entityType: { type: String, required: true, index: true },
     entityId: { type: String, required: true, index: true },
     actorId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
@@ -26,6 +33,7 @@ const auditLogSchema = new Schema<IAuditLog>(
     field: { type: String, required: true },
     oldValue: { type: Schema.Types.Mixed, default: null },
     newValue: { type: Schema.Types.Mixed, default: null },
+    isInternal: { type: Boolean, required: true, default: false },
     occurredAt: { type: Date, required: true, index: true },
   },
   { collection: 'auditLog', versionKey: false },

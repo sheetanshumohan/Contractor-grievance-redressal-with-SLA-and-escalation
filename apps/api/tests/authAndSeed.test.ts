@@ -18,6 +18,7 @@ import {
   nextGrievanceNumber,
 } from '../src/models/index.js';
 import { clock } from '../src/services/clock.js';
+import { auditService } from '../src/services/auditService.js';
 
 describe('models, auth, role middleware, unique indexes, and seed', () => {
   let replSet: MongoMemoryReplSet;
@@ -177,17 +178,16 @@ describe('models, auth, role middleware, unique indexes, and seed', () => {
 
   it('prevents updates and deletes on append-only auditLog', async () => {
     const now = await clock.now();
-    const entry = await AuditLogModel.create({
-      entityType: 'Grievance',
-      entityId: 'test-id',
-      actorId: null,
-      actorName: 'System',
-      actorRole: 'admin',
+    const entry = await auditService.record({
+      actor: { id: null, name: 'System', role: 'admin' },
       action: 'CREATE',
+      entity: 'Grievance',
+      entityId: 'test-id',
       field: 'status',
       oldValue: null,
       newValue: 'Submitted',
-      occurredAt: now,
+      businessTime: now,
+      isInternal: false,
     });
 
     await expect(
