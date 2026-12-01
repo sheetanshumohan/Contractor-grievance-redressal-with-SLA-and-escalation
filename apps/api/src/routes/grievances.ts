@@ -11,6 +11,7 @@ import {
   toMessageDto,
 } from '../lib/grievanceDto.js';
 import { DUPLICATE_SIMILARITY_THRESHOLD, jaccardSimilarity } from '../lib/similarity.js';
+import { evaluateInitialRoutingLevel } from '../lib/variantRules.js';
 import { addWorkingDays, effectiveStartDate, getIstParts } from '../lib/workingCalendar.js';
 import { requireAuth, requireRole, type AuthUser } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -227,16 +228,9 @@ export function createGrievancesRouter(): Router {
           const holidays = new Set(holidayDocs.map((h) => h.date));
 
           const startDay = effectiveStartDate(now, holidays);
-          const ackDeadline = addWorkingDays(
-            startDay,
-            SLA_CONFIG.L1_ACKNOWLEDGE_WORKING_DAYS,
-            holidays,
-          );
-          const resolveDeadline = addWorkingDays(
-            startDay,
-            SLA_CONFIG.L1_RESOLVE_WORKING_DAYS,
-            holidays,
-          );
+          const variant = evaluateInitialRoutingLevel(input.amount);
+          const ackDeadline = addWorkingDays(startDay, variant.ackWorkingDays, holidays);
+          const resolveDeadline = addWorkingDays(startDay, variant.resolveWorkingDays, holidays);
 
           const [doc] = await GrievanceModel.create(
             [
@@ -252,7 +246,7 @@ export function createGrievancesRouter(): Router {
                 reference: input.reference ?? null,
                 linkedGrievanceId: linkedObjId,
                 status: 'Submitted',
-                currentLevel: 1,
+                currentLevel: variant.initialLevel,
                 assignedOfficers: {
                   l1: rule.l1OfficerId,
                   l2: rule.l2OfficerId,
@@ -297,13 +291,32 @@ export function createGrievancesRouter(): Router {
             session,
           );
 
+          if (variant.auditReason) {
+            await auditService.record(
+              {
+                actor: { id: req.user!.id, name: req.user!.name, role: req.user!.role },
+                action: 'VARIANT_A_ROUTING',
+                entity: 'Grievance',
+                entityId: doc!._id.toString(),
+                field: 'currentLevel',
+                oldValue: 1,
+                newValue: variant.auditReason,
+                businessTime: now,
+                isInternal: false,
+              },
+              session,
+            );
+          }
+
+          const initialOfficerId = variant.initialLevel === 2 ? rule.l2OfficerId : rule.l1OfficerId;
+
           await notificationService.enqueue(
             {
               grievanceId: doc!._id.toString(),
-              recipientId: rule.l1OfficerId.toString(),
+              recipientId: initialOfficerId.toString(),
               eventType: 'GRIEVANCE_SUBMITTED',
               subject: `New grievance ${number} assigned`,
-              body: `Grievance ${number} (${input.category}) has been submitted for ${pkg.code}.`,
+              body: `Grievance ${number} (${input.category}) has been submitted for ${pkg.code} at Level ${variant.initialLevel}.`,
               createdAt: now,
             },
             session,

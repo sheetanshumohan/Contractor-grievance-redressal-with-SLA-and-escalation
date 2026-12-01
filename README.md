@@ -38,6 +38,10 @@ All dates and deadlines are evaluated in **IST (`Asia/Kolkata`, UTC+05:30)**:
   - Each overdue level escalates at most once (`escalations` unique index on `{ grievanceId, fromLevel }`): Level 1 -> Level 2 (+5 working days), Level 2 -> Level 3 (+5 working days), Level 3 -> `Breached` (`status: 'Breached'`, `breached: true`).
   - Escalated levels (Level 2 and Level 3) do **not** require a separate acknowledgement deadline; they receive a single 5-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS` / `L3_RESOLVE_WORKING_DAYS`) from the escalation moment. If a grievance was still `Submitted` when escalated, the receiving L2/L3 officer can acknowledge it (`Submitted -> Acknowledged`) and proceed with review.
   - `Resolved` grievances with no contractor reply for `AUTO_CLOSE_WORKING_DAYS` (10 working days) are automatically transitioned to `Closed`.
+- **Variant A (High-Value Escalation Bypass):**
+  - Implemented in `apps/api/src/lib/variantRules.ts` using `SLA_CONFIG.HIGH_VALUE_THRESHOLD_INR` (`2,500,000` INR / ₹25 lakh).
+  - Grievances with `amount > 2,500,000` (strictly greater) skip Level 1 and start at `currentLevel = 2` with a `5`-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS`).
+  - The `assignedOfficers` snapshot still stores `{ l1, l2, l3 }`, the Level 2 officer must acknowledge (`ackDeadline = 2` working days), and an audit entry `"started at Level 2: amount over threshold"` is recorded. Escalation proceeds normally `Level 2 -> Level 3 -> Breached`.
 
 ## Local Development
 
