@@ -1,0 +1,57 @@
+====================================================================
+FINAL PROOF — TEST & E2E RESULTS (2026-12-01)
+====================================================================
+
+1. UNIT & INTEGRATION TESTS (`npm test`)
+--------------------------------------------------------------------
+> contractor-grievance-portal@1.0.0 test
+> npm run test --workspace=apps/api
+
+> @grievance-portal/api@1.0.0 test
+> vitest run
+
+ ✓ tests/stateMachineAndAudit.test.ts (5 tests) 4830ms
+ ✓ tests/grievances.test.ts (5 tests) 5757ms
+ ✓ tests/security.test.ts (6 tests) 6792ms
+ ✓ tests/workingCalendar.test.ts (16 tests) 14ms
+ ✓ tests/dashboardAndNotifications.test.ts (4 tests) 6630ms
+ ✓ tests/escalation.test.ts (7 tests) 6718ms
+ ✓ tests/actionsAndPauses.test.ts (2 tests) 5457ms
+ ✓ tests/variantA.test.ts (3 tests) 4626ms
+ ✓ tests/authAndSeed.test.ts (6 tests) 5805ms
+ ✓ tests/stretch.test.ts (3 tests) 6051ms
+ ✓ tests/noForbiddenDate.test.ts (1 test) 91ms
+ ✓ tests/clock.test.ts (6 tests) 5003ms
+ ✓ tests/health.test.ts (3 tests) 4116ms
+
+ Test Files  13 passed (13)
+      Tests  67 passed (67)
+   Start at  12:58:05
+   Duration  55.71s
+
+2. END-TO-END PANEL SCENARIO (`npm run e2e`)
+--------------------------------------------------------------------
+=== E2E PANEL SCENARIO RESULTS ===
+┌─────────┬─────────────────────────────────────────────────────────────────┬────────┬───────────────────────────────────────────────────────────────────┐
+│ (index) │ check                                                           │ status │ detail                                                            │
+├─────────┼─────────────────────────────────────────────────────────────────┼────────┼───────────────────────────────────────────────────────────────────┤
+│ 0       │ 'a) Friday 17:00 + Monday holiday deadlines'                    │ 'PASS' │ 'GRV-2026-0001 ack=Dec 8 18:00 IST, resolve=Dec 15 18:00 IST'     │
+│ 1       │ 'b) Pause 2 working days -> reply shifts currentDeadline +2 WD' │ 'PASS' │ 'totalPaused=2, original=Dec 15, current=Dec 17 18:00 IST'        │
+│ 2       │ 'c) Jump -> restart API -> jump -> 1 escalation per level'      │ 'PASS' │ 'escalations=[1->2, 2->3], auditEscalations=2'                    │
+│ 3       │ 'd) Cross-company & internal note access refused (no leaks)'    │ 'PASS' │ 'cross-company=404, internal-notes=403, direct-note=403, 0 leaks' │
+└─────────┴─────────────────────────────────────────────────────────────────┴────────┴───────────────────────────────────────────────────────────────────┘
+
+3. LOAD-BALANCED /health CHECKS (10 REQUESTS TO http://localhost:4000/health)
+--------------------------------------------------------------------
+1:  status=200 replica=3caa2234ae98 db=connected
+2:  status=200 replica=3caa2234ae98 db=connected
+3:  status=200 replica=73e279d854f7 db=connected
+4:  status=200 replica=3caa2234ae98 db=connected
+5:  status=200 replica=3caa2234ae98 db=connected
+6:  status=200 replica=73e279d854f7 db=connected
+7:  status=200 replica=3caa2234ae98 db=connected
+8:  status=200 replica=73e279d854f7 db=connected
+9:  status=200 replica=73e279d854f7 db=connected
+10: status=200 replica=3caa2234ae98 db=connected
+
+Distinct replica hostnames: {"3caa2234ae98":6,"73e279d854f7":4}
