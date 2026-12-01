@@ -6,6 +6,8 @@ import helmet from 'helmet';
 import { getEnv } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { sanitizeNoSqlOperators } from './middleware/sanitize.js';
+import { createAdminManageRouter } from './routes/adminManage.js';
 import { createAdminRoutingRouter } from './routes/adminRouting.js';
 import { createAuditRouter } from './routes/audit.js';
 import { createAuthRouter } from './routes/auth.js';
@@ -32,6 +34,7 @@ export function createApp(): Express {
   );
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
+  app.use(sanitizeNoSqlOperators);
   app.use(requestLogger);
 
   app.use(healthRouter);
@@ -52,6 +55,7 @@ export function createApp(): Express {
   app.use('/api/notifications', createNotificationsRouter());
   app.use('/api/dashboard', createDashboardRouter());
   app.use('/api/admin', createAdminRoutingRouter());
+  app.use('/api/admin', createAdminManageRouter());
   app.use('/api/admin/audit', createAuditRouter());
   app.use('/api/audit', createAuditRouter());
   if (env.DEV_MODE) {

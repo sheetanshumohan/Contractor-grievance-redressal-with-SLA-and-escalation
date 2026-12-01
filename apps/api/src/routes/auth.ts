@@ -19,7 +19,7 @@ export function createAuthRouter(): Router {
 
   const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: env.NODE_ENV === 'test' ? 100 : 20,
+    max: env.LOGIN_RATE_LIMIT_MAX ?? (env.NODE_ENV === 'test' ? 100 : 20),
     standardHeaders: true,
     legacyHeaders: false,
     message: {

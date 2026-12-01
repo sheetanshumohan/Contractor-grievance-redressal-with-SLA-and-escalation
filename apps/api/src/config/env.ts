@@ -16,6 +16,7 @@ const envSchema = z.object({
   TZ: z.string().default('Asia/Kolkata'),
   CORS_ORIGIN: z.string().default('http://localhost:3000,http://localhost:5173'),
   CLOCK_CACHE_TTL_MS: z.coerce.number().int().min(0).max(1000).default(1000),
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

@@ -127,6 +127,29 @@ function canAccessGrievance(user: AuthUser, grievance: IGrievance): boolean {
   return false;
 }
 
+function csvCell(value: unknown): string {
+  const str = String(value ?? '');
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+function buildScopeFilter(user: AuthUser): Record<string, unknown> {
+  if (user.role === 'contractor') {
+    return user.companyId
+      ? { companyId: new mongoose.Types.ObjectId(user.companyId) }
+      : { _id: null };
+  }
+  if (user.role === 'l1_officer') {
+    return { currentLevel: 1, 'assignedOfficers.l1': new mongoose.Types.ObjectId(user.id) };
+  }
+  if (user.role === 'l2_officer') {
+    return { currentLevel: 2, 'assignedOfficers.l2': new mongoose.Types.ObjectId(user.id) };
+  }
+  if (user.role === 'l3_officer') {
+    return { currentLevel: 3, 'assignedOfficers.l3': new mongoose.Types.ObjectId(user.id) };
+  }
+  return {};
+}
+
 export function createGrievancesRouter(): Router {
   const router = Router();
 
@@ -386,6 +409,46 @@ export function createGrievancesRouter(): Router {
 
       const grievances = await GrievanceModel.find(filter).sort({ createdAt: -1 }).lean();
       res.status(200).json({ grievances: grievances.map(toGrievanceDto) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/export', requireAuth, async (req, res, next) => {
+    try {
+      const filter = buildScopeFilter(req.user!);
+      const grievances = await GrievanceModel.find(filter).sort({ createdAt: -1 }).lean();
+      const header = [
+        'Number',
+        'Category',
+        'Subject',
+        'Status',
+        'Level',
+        'Amount',
+        'AckDeadline',
+        'OriginalDeadline',
+        'CurrentDeadline',
+        'Breached',
+      ].join(',');
+
+      const rows = grievances.map((g) =>
+        [
+          csvCell(g.number),
+          csvCell(g.category),
+          csvCell(g.subject),
+          csvCell(g.status),
+          csvCell(g.currentLevel),
+          csvCell(g.amount ?? ''),
+          csvCell(g.ackDeadline.toISOString()),
+          csvCell(g.originalDeadline.toISOString()),
+          csvCell(g.currentDeadline.toISOString()),
+          csvCell(g.breached),
+        ].join(','),
+      );
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="grievances-export.csv"');
+      res.status(200).send([header, ...rows].join('\n'));
     } catch (err) {
       next(err);
     }
