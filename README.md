@@ -149,7 +149,7 @@ npm run lint
 npm run typecheck
 npm run build
 
-# Unit & Integration Tests (13 test files, 64 tests via mongodb-memory-server replica set)
+# Unit & Integration Tests (13 test files, 67 tests via mongodb-memory-server replica set)
 npm test
 
 # End-to-End Panel Scenario against running Docker Compose stack
@@ -168,3 +168,31 @@ npm run e2e
 5. **Duplicate detection threshold:** `POST /api/grievances/check-duplicates` uses normalised-token Jaccard similarity (`>= 0.5`) across the same company, package, and category within 30 days.
 6. **Attachment storage:** Attachments (max 2 MB; PDF, PNG, JPEG, TXT) are stored in the `attachments` MongoDB collection so all API replicas serve uploads without a shared filesystem volume.
 7. **Acknowledgement vs. resolve deadline:** The 2-working-day acknowledgement deadline is tracked and flagged as overdue, but automatic escalation is driven only by the resolve deadline, as the assignment describes a single deadline per level.
+8. **Variant selection:** No variant was assigned, so Variant A was implemented. The variant logic is isolated in `lib/variantRules.ts` so others can be added.
+
+---
+
+## Stretch Features
+
+- **Acknowledgement Letter PDF (`GET /api/grievances/:id/acknowledgement.pdf`):** Generates a downloadable PDF receipt containing grievance metadata, IST SLA deadlines, and assigned officers, scoped by `canAccessGrievance` with no internal notes or internal attachments.
+- **Contractor Satisfaction Rating at Closure (`POST /api/grievances/:id/rate` or `rating` on `POST /api/grievances/:id/accept`):** Lets contractors submit a `1–5` score and optional comment at or after closure, recorded in the audit log and averaged on `/api/dashboard`.
+- **Excel Register Export (`GET /api/grievances/export.xlsx`):** Downloads a role-scoped `.xlsx` grievance register (internal-note counts are included only for officers/admins and omitted for contractors).
+
+---
+
+## Demo-Only Defaults
+
+For local evaluation and demo convenience, the repository ships with:
+- `DEV_MODE=true` (enables the `/api/admin/clock/*` test-clock endpoints)
+- A default `JWT_SECRET` (`dev-only-jwt-secret-change-me` in [docker-compose.yml](docker-compose.yml) and [apps/api/src/config/env.ts](apps/api/src/config/env.ts))
+- MongoDB port `27017` published to the host (`27017:27017` in [docker-compose.yml](docker-compose.yml))
+
+Before any production deployment, set `DEV_MODE=false`, configure a strong random `JWT_SECRET`, and remove the published `27017:27017` MongoDB port so the database is accessible only on the internal network.
+
+---
+
+## Known Limitations
+
+- **Attachment size & storage:** File uploads are capped at 2 MB and stored in the MongoDB `attachments` collection rather than external object storage.
+- **Outbox-only emails:** Email notifications are persisted to the `notificationOutbox` MongoDB collection rather than sent through an external SMTP/SES provider.
+- **Flag-only acknowledgement deadline:** The 2-working-day `ackDeadline` sets `ackOverdue` and dashboard counts, but automatic escalation is driven solely by the resolve deadline (see [Assumptions](#assumptions)).
