@@ -40,6 +40,40 @@ npm test
 npm run typecheck
 ```
 
+## Seed Logins (Auto-Seeded on Startup)
+
+| Role                    | Email                   | Password         | Scope / Notes                 |
+| ----------------------- | ----------------------- | ---------------- | ----------------------------- |
+| Admin                   | `admin@rodic.in`        | `Admin@123`      | Full portal admin             |
+| Contractor (Apex)       | `contractor1@apex.in`   | `Contractor@123` | Apex InfraBuild Pvt Ltd       |
+| Contractor (Apex)       | `contractor2@apex.in`   | `Contractor@123` | Apex InfraBuild Pvt Ltd       |
+| Contractor (Bharat)     | `contractor1@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
+| Contractor (Bharat)     | `contractor2@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
+| Level 1 Officer (Pkg 1) | `l1.pkg1@rodic.in`      | `Officer@123`    | Package 1 Engineer            |
+| Level 1 Officer (Pkg 2) | `l1.pkg2@rodic.in`      | `Officer@123`    | Package 2 Engineer            |
+| Level 1 Officer (Pkg 3) | `l1.pkg3@rodic.in`      | `Officer@123`    | Package 3 Engineer            |
+| Level 2 Officer         | `l2.north@rodic.in`     | `Officer@123`    | Project Director (Pkg 1 & 2)  |
+| Level 2 Officer         | `l2.south@rodic.in`     | `Officer@123`    | Project Director (Pkg 3)      |
+| Level 3 Officer         | `l3.hq1@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 1)        |
+| Level 3 Officer         | `l3.hq2@rodic.in`       | `Officer@123`    | Chief Engineer (Pkg 2 & 3)    |
+
+## Seed Logins (Auto-Seeded on Startup)
+
+| Role | Email | Password | Scope / Notes |
+| --- | --- | --- | --- |
+| Admin | `admin@rodic.in` | `Admin@123` | Full portal admin |
+| Contractor (Apex) | `contractor1@apex.in` | `Contractor@123` | Apex InfraBuild Pvt Ltd |
+| Contractor (Apex) | `contractor2@apex.in` | `Contractor@123` | Apex InfraBuild Pvt Ltd |
+| Contractor (Bharat) | `contractor1@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
+| Contractor (Bharat) | `contractor2@bharat.in` | `Contractor@123` | Bharat Highways & Bridges Ltd |
+| Level 1 Officer (Pkg 1) | `l1.pkg1@rodic.in` | `Officer@123` | Package 1 Engineer |
+| Level 1 Officer (Pkg 2) | `l1.pkg2@rodic.in` | `Officer@123` | Package 2 Engineer |
+| Level 1 Officer (Pkg 3) | `l1.pkg3@rodic.in` | `Officer@123` | Package 3 Engineer |
+| Level 2 Officer | `l2.north@rodic.in` | `Officer@123` | Project Director (Pkg 1 & 2) |
+| Level 2 Officer | `l2.south@rodic.in` | `Officer@123` | Project Director (Pkg 3) |
+| Level 3 Officer | `l3.hq1@rodic.in` | `Officer@123` | Chief Engineer (Pkg 1) |
+| Level 3 Officer | `l3.hq2@rodic.in` | `Officer@123` | Chief Engineer (Pkg 2 & 3) |
+
 ## Assumptions
 
 1. **Multi-replica API routing in Docker Compose:** Because `api` runs with `deploy.replicas: ${API_REPLICAS:-2}`, Docker cannot bind a fixed host port directly to each replica container. The `web` Nginx container acts as the reverse proxy and load-balances across `api:4000` via Docker DNS, exposing the web app on host port `3000` and API traffic on host port `4000` (as well as `/api/*` and `/health` on port `3000`).

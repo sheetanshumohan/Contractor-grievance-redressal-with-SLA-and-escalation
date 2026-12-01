@@ -1,10 +1,12 @@
 import { createApp } from './app.js';
 import { getEnv } from './config/env.js';
 import { connectDb, disconnectDb } from './db/connection.js';
+import { seedDatabase } from './db/seed.js';
 
 async function main(): Promise<void> {
   const env = getEnv();
   await connectDb(env.MONGO_URI);
+  await seedDatabase();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

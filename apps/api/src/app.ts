@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { getEnv } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { createAuthRouter } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
 
 export function createApp(): Express {
@@ -35,6 +36,8 @@ export function createApp(): Express {
     skip: (req) => req.path === '/health' || req.path === '/api/health',
   });
   app.use('/api', apiLimiter);
+
+  app.use('/api/auth', createAuthRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
