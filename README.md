@@ -33,6 +33,11 @@ All dates and deadlines are evaluated in **IST (`Asia/Kolkata`, UTC+05:30)**:
 - **Reopened Grievances:** A contractor may reopen a `Resolved` grievance within `REOPEN_WINDOW_DAYS` (10 days) of `resolvedAt`. On reopen:
   - **Level:** The grievance stays at the **same `currentLevel`** at which it was resolved (Level 1, 2, or 3).
   - **New Deadline:** `currentDeadline` is reset to `18:00:00 IST` of the Nth working day after `effectiveStartDate(reopenedAt)` using that level's resolution SLA (`L1 = 7`, `L2 = 5`, `L3 = 5` working days), and `reopenCount` is incremented.
+- **Escalation & Acknowledgement Logic for Escalated Levels:**
+  - Every 30 seconds (plus on startup), the background scheduler sweeps open grievances (`Submitted`, `Acknowledged`, `Under review`, `Reopened` with `breached: false`) whose `currentDeadline <= clock.now()`.
+  - Each overdue level escalates at most once (`escalations` unique index on `{ grievanceId, fromLevel }`): Level 1 -> Level 2 (+5 working days), Level 2 -> Level 3 (+5 working days), Level 3 -> `Breached` (`status: 'Breached'`, `breached: true`).
+  - Escalated levels (Level 2 and Level 3) do **not** require a separate acknowledgement deadline; they receive a single 5-working-day resolution deadline (`L2_RESOLVE_WORKING_DAYS` / `L3_RESOLVE_WORKING_DAYS`) from the escalation moment. If a grievance was still `Submitted` when escalated, the receiving L2/L3 officer can acknowledge it (`Submitted -> Acknowledged`) and proceed with review.
+  - `Resolved` grievances with no contractor reply for `AUTO_CLOSE_WORKING_DAYS` (10 working days) are automatically transitioned to `Closed`.
 
 ## Local Development
 

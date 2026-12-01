@@ -53,6 +53,7 @@ export function createApp(): Express {
   app.use('/api/admin/audit', createAuditRouter());
   app.use('/api/audit', createAuditRouter());
   if (env.DEV_MODE) {
+    app.use('/api/admin/clock', createDevClockRouter());
     app.use('/api/dev/clock', createDevClockRouter());
   }
 

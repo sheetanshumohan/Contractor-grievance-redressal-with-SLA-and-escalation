@@ -28,6 +28,7 @@ export const GRIEVANCE_STATUSES = [
   'Resolved',
   'Closed',
   'Reopened',
+  'Breached',
 ] as const;
 
 export type GrievanceStatus = (typeof GRIEVANCE_STATUSES)[number];
