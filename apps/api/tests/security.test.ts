@@ -1,4 +1,5 @@
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import mongoose from 'mongoose';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -228,5 +229,58 @@ describe('Step 10 security pass: attack tests against real routes', () => {
       .post('/api/auth/login')
       .send({ email: 'admin@rodic.in', password: 'wrong' });
     expect(rateLimited.status).toBe(429);
+  });
+
+  it('8. Enforces grievance-level authorization on GET /api/internal-notes/:noteId', async () => {
+    const app = createApp();
+    const apex = await loginAs(app, 'contractor1@apex.in', SEED_PASSWORDS.CONTRACTOR);
+    const l1Pkg1 = await loginAs(app, 'l1.pkg1@rodic.in', SEED_PASSWORDS.OFFICER);
+    const l1Pkg2 = await loginAs(app, 'l1.pkg2@rodic.in', SEED_PASSWORDS.OFFICER);
+    const l2North = await loginAs(app, 'l2.north@rodic.in', SEED_PASSWORDS.OFFICER);
+    const admin = await loginAs(app, 'admin@rodic.in', SEED_PASSWORDS.ADMIN);
+
+    const gRes = await apex.post('/api/grievances').send({
+      packageCode: 'PKG-1',
+      category: 'payment delay',
+      subject: 'Pkg 1 internal note IDOR test',
+      description: 'At Level 1 assigned to l1.pkg1',
+    });
+    const gId = gRes.body.grievance.id as string;
+
+    const noteRes = await l1Pkg1
+      .post(`/api/grievances/${gId}/internal-notes`)
+      .send({ body: 'PKG1_CONFIDENTIAL_NOTE' });
+    expect(noteRes.status).toBe(201);
+    const noteId = noteRes.body.internalNote.id as string;
+
+    // 1. L1 officer of Package 1 can read a note on their own grievance (200)
+    const ownerRes = await l1Pkg1.get(`/api/internal-notes/${noteId}`);
+    expect(ownerRes.status).toBe(200);
+    expect(ownerRes.body.internalNote.body).toBe('PKG1_CONFIDENTIAL_NOTE');
+
+    // 2. L1 officer of Package 2 requesting that same note ID gets 404
+    const otherPkgRes = await l1Pkg2.get(`/api/internal-notes/${noteId}`);
+    expect(otherPkgRes.status).toBe(404);
+
+    // 3. L2 officer gets 404 for a note on a grievance that is still at Level 1
+    const l2EarlyRes = await l2North.get(`/api/internal-notes/${noteId}`);
+    expect(l2EarlyRes.status).toBe(404);
+
+    // 4. Contractor requesting the note ID gets 403 with no note data in the body
+    const contractorRes = await apex.get(`/api/internal-notes/${noteId}`);
+    expect(contractorRes.status).toBe(403);
+    expect(JSON.stringify(contractorRes.body)).not.toContain('PKG1_CONFIDENTIAL_NOTE');
+
+    // 5. Admin gets 200
+    const adminRes = await admin.get(`/api/internal-notes/${noteId}`);
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.internalNote.body).toBe('PKG1_CONFIDENTIAL_NOTE');
+
+    // 6. A non-existent note ID and a forbidden note ID return an identical 404
+    const nonExistentId = new mongoose.Types.ObjectId().toString();
+    const missingRes = await l1Pkg2.get(`/api/internal-notes/${nonExistentId}`);
+    expect(missingRes.status).toBe(404);
+    expect(otherPkgRes.body).toEqual(missingRes.body);
+    expect(l2EarlyRes.body).toEqual(missingRes.body);
   });
 });

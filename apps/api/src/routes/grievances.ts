@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import { z } from 'zod';
 import { SLA_CONFIG } from '../config/sla.js';
+import { canAccessGrievance } from '../lib/access.js';
 import {
   toAttachmentDto,
   toAuditDto,
@@ -34,7 +35,6 @@ import {
   PackageModel,
   RoutingRuleModel,
   nextGrievanceNumber,
-  type IGrievance,
 } from '../models/index.js';
 import { auditService } from '../services/auditService.js';
 import { clock } from '../services/clock.js';
@@ -127,25 +127,6 @@ async function resolvePackage(packageId?: string, packageCode?: string) {
     throw new AppError(404, 'PACKAGE_NOT_FOUND', 'Package not found');
   }
   return pkg;
-}
-
-function canAccessGrievance(user: AuthUser, grievance: IGrievance): boolean {
-  if (user.role === 'admin') {
-    return true;
-  }
-  if (user.role === 'contractor') {
-    return user.companyId !== null && grievance.companyId.toString() === user.companyId;
-  }
-  if (user.role === 'l1_officer') {
-    return grievance.currentLevel === 1 && grievance.assignedOfficers.l1.toString() === user.id;
-  }
-  if (user.role === 'l2_officer') {
-    return grievance.currentLevel === 2 && grievance.assignedOfficers.l2.toString() === user.id;
-  }
-  if (user.role === 'l3_officer') {
-    return grievance.currentLevel === 3 && grievance.assignedOfficers.l3.toString() === user.id;
-  }
-  return false;
 }
 
 function csvCell(value: unknown): string {
